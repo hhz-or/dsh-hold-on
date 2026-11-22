@@ -472,11 +472,13 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ */
 
     const CSS = `
-.h2s-layer{position:absolute;left:0;top:0;pointer-events:none;animation:h2sIn .15s cubic-bezier(.2,.8,.2,1) both}
+.h2s-layer{position:absolute;left:0;top:0;pointer-events:none;transform:translateZ(0);backface-visibility:hidden;animation:h2sIn .15s cubic-bezier(.2,.8,.2,1) both}
+.h2s-layer[data-flash]{animation:h2sFlash .16s ease-out both}
 .h2s-ring{position:absolute;overflow:visible;will-change:transform;animation:h2sPop .18s cubic-bezier(.2,.8,.2,1) both}
 .h2s-barTrack{position:absolute;border-radius:999px;background:${TRACK_SOFT};overflow:hidden}
 .h2s-barFill{height:100%;width:100%;border-radius:999px;background:${FILL};transform-origin:left center;transform:scaleX(0);will-change:transform}
 @keyframes h2sIn{from{opacity:0}to{opacity:1}}
+@keyframes h2sFlash{0%,55%{opacity:1}100%{opacity:0}}
 @keyframes h2sPop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
 .h2s-page{display:flex;flex-direction:column;gap:12px;max-width:720px;color:var(--dsw-alias-label-primary);animation:h2sPage .2s cubic-bezier(.2,.8,.2,1) both;padding-bottom:8px}
 @keyframes h2sPage{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
@@ -1037,7 +1039,7 @@ window.__ModuleLoader__.load({
 
       const children = [h('style', { key: 'css', dangerouslySetInnerHTML: { __html: CSS } })]
       if (visual !== null && visual !== undefined) {
-        children.push(h('div', { key: 'indicator', className: 'h2s-layer' },
+        children.push(h('div', { key: 'indicator', className: 'h2s-layer', 'data-flash': visual.value >= 1 ? '' : undefined },
           visual.ring !== null && visual.ring !== undefined
             ? h('svg', {
               key: 'ring',
