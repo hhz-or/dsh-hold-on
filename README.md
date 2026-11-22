@@ -112,3 +112,23 @@ hold lets exactly one activation through.
   manager.
 - `icon.svg` — a send button with an in-progress ring; also drawn in the
   Settings navigation.
+
+## Performance
+
+The hold indicator is drawn on the compositor as much as possible:
+
+- React renders the ring/bar once per hold; each animation frame only writes
+  two style properties on already-mounted nodes, so a 60fps hold never
+  reconciles the tree or re-renders the composer.
+- Geometry (button and card rects) is measured once per hold and re-measured
+  only on resize or scroll, so the frame loop never forces layout.
+- The bar fill animates `transform: scaleX()` instead of `width`, keeping it
+  off the layout path.
+- Settings writes are debounced (150 ms), so dragging a duration slider does
+  not perform one synchronous `localStorage` write per input event, and the
+  preview loop keeps running instead of restarting on every tick.
+- `prefers-reduced-motion` disables the enter/exit transitions.
+
+## License
+
+MIT © 2026 hhz-or. See [LICENSE](LICENSE).

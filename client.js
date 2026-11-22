@@ -125,16 +125,33 @@ window.__ModuleLoader__.load({
           this.listeners.delete(listener)
         }
       },
+      pendingTimer: 0,
+      persistNow() {
+        const storage = storageOf()
+        if (storage === null) return
+        try {
+          storage.setItem(STORAGE_KEY, JSON.stringify(this.value))
+        } catch (error) {
+          /* A full or disabled storage must not break the composer. */
+        }
+      },
+      schedulePersist() {
+        if (this.pendingTimer !== 0) return
+        const win = typeof window === 'undefined' ? null : window
+        if (win === null || win === undefined || typeof win.setTimeout !== 'function') {
+          this.persistNow()
+          return
+        }
+        this.pendingTimer = win.setTimeout(() => {
+          this.pendingTimer = 0
+          this.persistNow()
+        }, 150)
+      },
       update(patch) {
         this.value = normalizeSettings({ ...this.value, ...patch })
-        const storage = storageOf()
-        if (storage !== null) {
-          try {
-            storage.setItem(STORAGE_KEY, JSON.stringify(this.value))
-          } catch (error) {
-            /* A full or disabled storage must not break the composer. */
-          }
-        }
+        // Dragging a slider fires many updates; one deferred write keeps the
+        // drag smooth instead of a synchronous localStorage write per frame.
+        this.schedulePersist()
         for (const listener of [...this.listeners]) {
           try {
             listener()
@@ -458,7 +475,7 @@ window.__ModuleLoader__.load({
 .h2s-layer{position:absolute;left:0;top:0;pointer-events:none;animation:h2sIn .15s cubic-bezier(.2,.8,.2,1) both}
 .h2s-ring{position:absolute;overflow:visible;will-change:transform;animation:h2sPop .18s cubic-bezier(.2,.8,.2,1) both}
 .h2s-barTrack{position:absolute;border-radius:999px;background:${TRACK_SOFT};overflow:hidden}
-.h2s-barFill{height:100%;border-radius:999px;background:${FILL};transition:width 60ms linear}
+.h2s-barFill{height:100%;width:100%;border-radius:999px;background:${FILL};transform-origin:left center;transform:scaleX(0);will-change:transform}
 @keyframes h2sIn{from{opacity:0}to{opacity:1}}
 @keyframes h2sPop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
 .h2s-page{display:flex;flex-direction:column;gap:12px;max-width:720px;color:var(--dsw-alias-label-primary);animation:h2sPage .2s cubic-bezier(.2,.8,.2,1) both;padding-bottom:8px}
@@ -474,7 +491,7 @@ window.__ModuleLoader__.load({
 .h2s-previewRing{position:absolute;left:-6.5px;top:-6.5px;overflow:visible}
 .h2s-previewSend{width:34px;height:34px;border-radius:999px;background:${FILL};display:inline-flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .h2s-previewBar{position:absolute;left:14px;right:14px;bottom:5px;height:3px;border-radius:999px;background:${TRACK_SOFT};overflow:hidden}
-.h2s-previewBarFill{height:100%;border-radius:999px;background:${FILL};transition:width 60ms linear}
+.h2s-previewBarFill{height:100%;width:100%;border-radius:999px;background:${FILL};transform-origin:left center;transform:scaleX(0)}
 .h2s-previewTag{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .h2s-group{display:flex;flex-direction:column;gap:6px;margin-top:4px}
 .h2s-groupTitle{margin:0;font-size:14px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary)}
@@ -507,7 +524,7 @@ window.__ModuleLoader__.load({
 .h2s-reset:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}
 .h2s-reset:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3964fe);outline-offset:2px}
 .h2s-saved{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
-@media (prefers-reduced-motion: reduce){.h2s-layer,.h2s-ring,.h2s-page{animation:none}.h2s-barFill,.h2s-previewBarFill,.h2s-knob,.h2s-switch{transition:none}}
+@media (prefers-reduced-motion: reduce){.h2s-layer,.h2s-ring,.h2s-page{animation:none}.h2s-knob,.h2s-switch{transition:none}}
 `
 
     const Styles = () => h('style', { dangerouslySetInnerHTML: { __html: CSS } })
@@ -525,6 +542,9 @@ window.__ModuleLoader__.load({
       live.current.snapshot = snapshot
       const anchorRef = React.useRef(null)
       const [visual, setVisual] = React.useState(null)
+      const ringRef = React.useRef(null)
+      const fillRef = React.useRef(null)
+      const paintRef = React.useRef(null)
 
       React.useEffect(() => {
         const anchor = anchorRef.current
@@ -542,6 +562,8 @@ window.__ModuleLoader__.load({
           synthetic: 0,
           blocked: false,
           flashUntil: 0,
+          geo: null,
+          value: 0,
         }
 
         const setVisualSafe = (next) => {
@@ -570,18 +592,15 @@ window.__ModuleLoader__.load({
           state.raf = 0
         }
 
-        const publish = (style, value, action, card) => {
-          if (style === 'none') {
-            setVisualSafe(null)
-            return
-          }
+        const geometryOf = (style, action, card) => {
+          if (style === 'none') return null
           let origin = null
           try {
             origin = anchor.getBoundingClientRect()
           } catch (error) {
             origin = null
           }
-          if (origin === null || origin === undefined) return
+          if (origin === null || origin === undefined) return null
           let ring = null
           if ((style === 'ring' || style === 'both') && action !== null && typeof action.getBoundingClientRect === 'function') {
             const rect = action.getBoundingClientRect()
@@ -609,7 +628,32 @@ window.__ModuleLoader__.load({
               }
             }
           }
-          setVisualSafe({ style, value, ring, bar })
+          return { style, ring, bar }
+        }
+
+        const mountIndicator = (style, action, card, value) => {
+          const geometry = geometryOf(style, action, card)
+          if (geometry === null) return
+          const signature = JSON.stringify(geometry)
+          if (state.geo === signature) {
+            if (value >= 1) setVisualSafe({ style: geometry.style, ring: geometry.ring, bar: geometry.bar, value: 1 })
+            return
+          }
+          state.geo = signature
+          setVisualSafe({ style: geometry.style, ring: geometry.ring, bar: geometry.bar, value })
+        }
+
+        const paintProgress = (value) => {
+          state.value = value
+          paintRef.last = value
+          const ringNode = ringRef.current
+          if (ringNode !== null && ringNode !== undefined && typeof ringNode.setAttribute === 'function') {
+            ringNode.setAttribute('stroke-dashoffset', String(1 - value))
+          }
+          const fillNode = fillRef.current
+          if (fillNode !== null && fillNode !== undefined && fillNode.style !== undefined) {
+            fillNode.style.transform = `scaleX(${value})`
+          }
         }
 
         const durationOf = (kind) => {
@@ -639,6 +683,8 @@ window.__ModuleLoader__.load({
           state.gesture = null
           stopFrame()
           state.flashUntil = 0
+          state.geo = null
+          state.value = 0
           hideIndicator()
           if (active !== null && active.mode === 'pointer') {
             state.guard = { allowNext: false, suppressUntil: clock() + SUPPRESS_MS }
@@ -684,7 +730,8 @@ window.__ModuleLoader__.load({
           state.gesture = null
           stopFrame()
           const card = active.card
-          publish(active.style, 1, active.button, card)
+          mountIndicator(active.style, active.button, card, 1)
+          paintProgress(1)
           state.flashUntil = clock() + 160
           state.guard = null
           if (active.mode === 'keyboard' && active.complementary === true && active.editor !== null) {
@@ -731,7 +778,8 @@ window.__ModuleLoader__.load({
           const elapsed = clock() - active.startedAt
           const duration = Math.max(MS_MIN, active.duration)
           const value = Math.min(1, elapsed / duration)
-          publish(active.style, value, active.button, active.card)
+          if (state.geo === null) mountIndicator(active.style, active.button, active.card, value)
+          paintProgress(value)
           if (value >= 1) {
             complete(active)
             return
@@ -742,7 +790,9 @@ window.__ModuleLoader__.load({
         const begin = (init) => {
           state.gesture = init
           state.flashUntil = 0
-          publish(init.style, 0, init.button, init.card)
+          state.geo = null
+          mountIndicator(init.style, init.button, init.card, 0)
+          paintProgress(0)
           scheduleFrame()
         }
 
@@ -932,17 +982,27 @@ window.__ModuleLoader__.load({
 
         /* ------------------------------ wiring -------------------------- */
 
+        const onViewportChange = () => {
+          const active = state.gesture
+          if (active === null) return
+          state.geo = null
+          mountIndicator(active.style, active.button, active.card, state.value)
+        }
+
         doc.addEventListener('keydown', onKeyDown, true)
         doc.addEventListener('keyup', onKeyUp, true)
         doc.addEventListener('pointerdown', onPointerDown, true)
         doc.addEventListener('pointerup', onPointerUp, true)
         doc.addEventListener('pointermove', onPointerMove, true)
         doc.addEventListener('pointercancel', onPointerCancel, true)
+        doc.addEventListener('scroll', onViewportChange, true)
         doc.addEventListener('click', onClickCapture, true)
         doc.addEventListener('contextmenu', onContextMenu, true)
         doc.addEventListener('visibilitychange', onVisibility, true)
         win.addEventListener('blur', onBlur, true)
+        win.addEventListener('resize', onViewportChange, true)
 
+        paintRef.current = paintProgress
         return () => {
           stopFrame()
           try {
@@ -952,6 +1012,7 @@ window.__ModuleLoader__.load({
             doc.removeEventListener('pointerup', onPointerUp, true)
             doc.removeEventListener('pointermove', onPointerMove, true)
             doc.removeEventListener('pointercancel', onPointerCancel, true)
+            doc.removeEventListener('scroll', onViewportChange, true)
             doc.removeEventListener('click', onClickCapture, true)
             doc.removeEventListener('contextmenu', onContextMenu, true)
             doc.removeEventListener('visibilitychange', onVisibility, true)
@@ -960,11 +1021,19 @@ window.__ModuleLoader__.load({
           }
           try {
             win.removeEventListener('blur', onBlur, true)
+            win.removeEventListener('resize', onViewportChange, true)
           } catch (error) {
             /* ignore */
           }
         }
       }, [])
+
+      // React rewrites inline styles on every commit; repaint the live value
+      // so an unrelated re-render cannot snap a running hold back to 0.
+      React.useEffect(() => {
+        const paint = paintRef.current
+        if (typeof paint === 'function') paint(paint.last === undefined ? 0 : paint.last)
+      })
 
       const children = [h('style', { key: 'css', dangerouslySetInnerHTML: { __html: CSS } })]
       if (visual !== null && visual !== undefined) {
@@ -988,6 +1057,8 @@ window.__ModuleLoader__.load({
               strokeWidth: RING.width,
             }),
             h('circle', {
+              key: 'value',
+              ref: ringRef,
               cx: visual.ring.cx,
               cy: visual.ring.cy,
               r: visual.ring.radius,
@@ -997,9 +1068,8 @@ window.__ModuleLoader__.load({
               strokeLinecap: 'round',
               pathLength: 1,
               strokeDasharray: '1',
-              strokeDashoffset: String(1 - visual.value),
+              strokeDashoffset: String(1 - (visual.value ?? 0)),
               transform: `rotate(-90 ${visual.ring.cx} ${visual.ring.cy})`,
-              style: { transition: 'stroke-dashoffset 60ms linear' },
             }))
             : null,
           visual.bar !== null && visual.bar !== undefined
@@ -1008,7 +1078,7 @@ window.__ModuleLoader__.load({
               className: 'h2s-barTrack',
               style: { left: visual.bar.left, top: visual.bar.top, width: visual.bar.width, height: visual.bar.height },
             },
-            h('div', { className: 'h2s-barFill', style: { width: `${(visual.value * 100).toFixed(2)}%` } }))
+            h('div', { ref: fillRef, className: 'h2s-barFill', style: { transform: `scaleX(${visual.value ?? 0})` } }))
             : null))
       }
 
@@ -1093,8 +1163,11 @@ window.__ModuleLoader__.load({
     }
 
     function Preview(props) {
-      const [value, setValue] = React.useState(0)
+      const ringRef = React.useRef(null)
+      const fillRef = React.useRef(null)
       const duration = Math.max(400, props.sendMs)
+      const durationRef = React.useRef(duration)
+      durationRef.current = duration
       React.useEffect(() => {
         const win = typeof window === 'undefined' ? null : window
         if (win === null || win === undefined || typeof win.requestAnimationFrame !== 'function') return undefined
@@ -1105,12 +1178,20 @@ window.__ModuleLoader__.load({
         let raf = 0
         const step = () => {
           if (alive !== true) return
+          const hold = durationRef.current
           const phase = (clock() - startedAt) % cycle
-          let next = 0
-          if (phase < duration) next = phase / duration
-          else if (phase < duration + 240) next = 1
-          else next = 0
-          setValue(next)
+          let value = 0
+          if (phase < hold) value = phase / hold
+          else if (phase < hold + 240) value = 1
+          else value = 0
+          const ringNode = ringRef.current
+          if (ringNode !== null && ringNode !== undefined && typeof ringNode.setAttribute === 'function') {
+            ringNode.setAttribute('stroke-dashoffset', String(1 - value))
+          }
+          const fillNode = fillRef.current
+          if (fillNode !== null && fillNode !== undefined && fillNode.style !== undefined) {
+            fillNode.style.transform = `scaleX(${value})`
+          }
           raf = win.requestAnimationFrame(step)
         }
         raf = win.requestAnimationFrame(step)
@@ -1122,7 +1203,7 @@ window.__ModuleLoader__.load({
             /* ignore */
           }
         }
-      }, [duration])
+      }, [])
 
       const ringStyle = props.clickStyle
       const barStyle = props.enterStyle
@@ -1140,6 +1221,8 @@ window.__ModuleLoader__.load({
               ? h('svg', { className: 'h2s-previewRing', width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' },
                 h('circle', { cx: size / 2, cy: size / 2, r: radius, fill: 'none', stroke: TRACK, strokeWidth: RING.width }),
                 h('circle', {
+                  key: 'value',
+                  ref: ringRef,
                   cx: size / 2,
                   cy: size / 2,
                   r: radius,
@@ -1149,7 +1232,7 @@ window.__ModuleLoader__.load({
                   strokeLinecap: 'round',
                   pathLength: 1,
                   strokeDasharray: '1',
-                  strokeDashoffset: String(1 - value),
+                  strokeDashoffset: '1',
                   transform: `rotate(-90 ${size / 2} ${size / 2})`,
                 }))
               : null,
@@ -1164,7 +1247,7 @@ window.__ModuleLoader__.load({
                 })))),
           showBar
             ? h('div', { className: 'h2s-previewBar' },
-              h('div', { className: 'h2s-previewBarFill', style: { width: `${(value * 100).toFixed(2)}%` } }))
+              h('div', { key: 'fill', ref: fillRef, className: 'h2s-previewBarFill', style: { transform: 'scaleX(0)' } }))
             : null),
         h('span', { className: 'h2s-previewTag' }, props.copy.preview))
     }
