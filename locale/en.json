@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hold On",
+    "description": "Hold Enter, the send button or the stop control before it fires, so stray keystrokes and accidental taps never send or interrupt a turn. Hold On: press, and wait. The hold is drawn as a bar inside the composer, a ring around the pressed button, or both. Its page lives under Settings, Hold On: choose the style and a 0.15 to 3 second duration for sending and stopping, turn Escape cancel off, restore defaults, and read the current DSH bindings for Enter, Ctrl+Enter, Shift+Enter and Esc Esc. Disabling the plugin restores instant activation."
+  }
+}
