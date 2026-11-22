@@ -1,5 +1,7 @@
 # Hold On
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 A DeepSeek Harness Web plugin that turns the composer's **send** and **stop**
 actions into **hold to confirm** gestures, so a stray `Enter` keypress or an
 accidental click on the send button no longer sends a half-written prompt, and
