@@ -5,6 +5,10 @@ actions into **hold to confirm** gestures, so a stray `Enter` keypress or an
 accidental click on the send button no longer sends a half-written prompt, and
 stopping a running turn is just as deliberate.
 
+## Repository
+
+Source and releases: <https://github.com/hhz-or/dsh-hold-on>.
+
 ## What it does
 
 - **Click and hold the send button**: a progress ring grows around the button.
