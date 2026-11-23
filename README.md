@@ -11,8 +11,9 @@ stopping a running turn is just as deliberate.
 
 [![Hold On promo](docs/promo/hold-on-poster.png)](docs/promo/hold-on-promo.mp4)
 
-A 27-second overview — the stray-Enter problem, holding to send, holding to
-stop, the progress ring and bar, and the page under 设置 → 按住再说. The clip is
+A 28-second overview — animated typing, a stray `Enter` that sends half a prompt,
+`Enter` pressed while reaching for a newline, holding to send, holding to stop, the
+progress ring and bar, and the page under 设置 → 按住再说. The clip is
 rendered from [`docs/promo/render.py`](docs/promo/render.py); see
 [`docs/promo/README.md`](docs/promo/README.md) to regenerate or restyle it.
 

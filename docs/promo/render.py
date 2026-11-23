@@ -26,9 +26,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 # ---------------------------------------------------------------------------
 
 W, H = 1920, 1080
-SS = 2                     # supersampling factor
+SS = 1                     # native resolution: fast frames
 FPS = 30
-DURATION = 27.0
+DURATION = 28.6
 FRAMES = int(DURATION * FPS)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -218,7 +218,8 @@ SEND_CENTER = (1484, 612)
 
 def draw_composer(base: Image.Image, draft: str, *, bar: float | None = None,
                   ring_value: float | None = None, warn: float = 0.0,
-                  dim: float = 0.0, scale: float = 1.0) -> None:
+                  dim: float = 0.0, scale: float = 1.0,
+                  caret: float = 0.0) -> None:
     shadow = CARD_SHADOW
     offset = 90
     ox = s(CARD_BOX[0] - offset)
@@ -237,6 +238,12 @@ def draw_composer(base: Image.Image, draft: str, *, bar: float | None = None,
 
     text(draw, (CARD_BOX[0] + CARD_PAD, CARD_BOX[1] + 62), draft, 30,
          (234, 236, 240, 255), anchor="lm")
+    if caret > 0:
+        caret_w = draw.textlength(draft, font=font("zh", 30)) if draft else 0
+        cx = CARD_BOX[0] + CARD_PAD + caret_w + 2
+        cy = CARD_BOX[1] + 62
+        draw.rounded_rectangle([cx, cy - 21, cx + 3, cy + 21], radius=2,
+                               fill=(232, 234, 239, int(210 * caret)))
 
     row_y = CARD_BOX[3] - 46
     circle(draw, (CARD_BOX[0] + CARD_PAD + 4, row_y), 17, outline=(120, 124, 132), width=2)
@@ -371,20 +378,63 @@ def scene_intro(base: Image.Image, t: float) -> None:
          alpha=clamp((t - 1.6) / 0.5) * 0.9)
 
 
+def typed(value: str, t: float, start: float, per_char: float) -> str:
+    if t < start:
+        return ""
+    count = int((t - start) / per_char) + 1
+    return value[: max(0, min(len(value), count))]
+
+
 def scene_problem(base: Image.Image, t: float) -> None:
-    draw_composer(base, "帮我把这个接口重构一下，再补上测试", warn=max(0.0, 1 - (t - 5.15) / 0.6))
-    pressed = clamp((t - 5.05) / 0.08) if t >= 5.05 else 0.0
-    draw_keycap(base, pressed, glow=clamp((t - 5.0) / 0.3) * (1 - clamp((t - 5.7) / 0.6)),
-                label="误按", center=(660, 232))
-    draw_bubble(base, (t - 5.15) / 0.6 if t >= 5.15 else 0.0,
-                clamp((t - 5.15) / 0.25) * (1 - clamp((t - 6.2) / 0.5)),
-                "帮我把这个接口重构一下…", x=1370)
+    first = "帮我把这个接口重构一下，再补上测试"
+    second = "第一，接口先拆开，再补上测试"
+
+    if t < 6.2:
+        draft = typed(first, t, 3.45, 0.105)
+        blink = 0.5 + 0.5 * (1 if int(t * 2.2) % 2 else 0)
+        caret = clamp((t - 3.45) / 0.2) * blink * (1 - clamp((t - 5.45) / 0.12))
+        warn = clamp((t - 5.5) / 0.12) * (1 - clamp((t - 5.95) / 0.45))
+    elif t < 6.65:
+        draft = ""
+        caret = 0.0
+        warn = 0.0
+    else:
+        sent = t >= 8.12
+        draft = "" if sent else typed(second, t, 6.65, 0.115)
+        idle = 1 - clamp((t - 7.9) / 0.15)
+        caret = 0.0 if sent else clamp((t - 6.65) / 0.2) * (0.5 + 0.5 * (1 if int(t * 2.2) % 2 else 0)) * idle
+        warn = clamp((t - 8.0) / 0.12) * (1 - clamp((t - 8.45) / 0.45))
+
+    draw_composer(base, draft, warn=warn, caret=caret)
+
+    pressed = 0.0
+    glow = 0.0
+    if 5.5 <= t < 5.72:
+        pressed = clamp((t - 5.5) / 0.07)
+        glow = clamp((t - 5.46) / 0.2) * (1 - clamp((t - 6.1) / 0.5))
+    elif 8.0 <= t < 8.22:
+        pressed = clamp((t - 8.0) / 0.07)
+        glow = clamp((t - 7.96) / 0.2) * (1 - clamp((t - 8.6) / 0.5))
+    label = "误按" if t < 6.6 else "想换行"
+    draw_keycap(base, pressed, glow=glow, label=label, center=(660, 232))
+
+    if t >= 5.62:
+        draw_bubble(base, (t - 5.62) / 0.6,
+                    clamp((t - 5.62) / 0.22) * (1 - clamp((t - 6.35) / 0.4)),
+                    "帮我把这个接口重构一下…", x=1370)
+    if t >= 8.12:
+        draw_bubble(base, (t - 8.12) / 0.6,
+                    clamp((t - 8.12) / 0.22) * (1 - clamp((t - 8.9) / 0.4)),
+                    "第一，接口先拆开…", x=1370)
+
     draw_caption(base, "误按一次 Enter，半成品就发出去了",
-                 clamp((t - 5.25) / 0.4) * (1 - clamp((t - 6.9) / 0.5)))
+                 clamp((t - 5.55) / 0.35) * (1 - clamp((t - 6.95) / 0.4)))
+    draw_caption(base, "想换行，却按了 Enter，也直接发了",
+                 clamp((t - 8.05) / 0.35) * (1 - clamp((t - 9.4) / 0.35)))
 
 
 def scene_hold_enter(base: Image.Image, t: float) -> None:
-    t_hold1, t_send, t_hold2, t_cancel = 7.95, 8.65, 10.05, 10.42
+    t_hold1, t_send, t_hold2, t_cancel = 9.95, 10.65, 12.05, 12.42
     bar = 0.0
     pressed = 0.0
     if t_hold1 <= t < t_send:
@@ -395,18 +445,19 @@ def scene_hold_enter(base: Image.Image, t: float) -> None:
     elif t_hold2 <= t < t_cancel:
         bar = clamp((t - t_hold2) / 0.7)
         pressed = 1.0
-    elif t_cancel <= t < 12.0:
+    elif t_cancel <= t < 13.9:
         bar = clamp(1 - (t - t_cancel) / 0.18) * clamp((t_cancel - t_hold2) / 0.7)
 
     draw_composer(base, "帮我把这个接口重构一下，再补上测试", bar=bar)
     draw_keycap(base, pressed, glow=clamp((t - t_hold1) / 0.2) * clamp(bar * 3))
-    if t_send <= t < 9.6:
-        draw_bubble(base, (t - t_send) / 0.5, clamp((t - t_send) / 0.2) * (1 - clamp((t - 9.2) / 0.4)),
+    if t_send <= t < 11.65:
+        draw_bubble(base, (t - t_send) / 0.5,
+                    clamp((t - t_send) / 0.2) * (1 - clamp((t - 11.25) / 0.4)),
                     "帮我把这个接口重构一下…")
-    draw_pill(base, "已取消", clamp((t - t_cancel) / 0.2) * (1 - clamp((t - 11.4) / 0.4)),
+    draw_pill(base, "已取消", clamp((t - t_cancel) / 0.2) * (1 - clamp((t - 13.4) / 0.4)),
               center=(960, 700), tone=(110, 114, 122))
-    first = clamp((t - 7.75) / 0.35) * (1 - clamp((t - 9.5) / 0.4))
-    second = clamp((t - 9.95) / 0.35) * (1 - clamp((t - 12.1) / 0.4))
+    first = clamp((t - 9.75) / 0.35) * (1 - clamp((t - 11.55) / 0.4))
+    second = clamp((t - 11.95) / 0.35) * (1 - clamp((t - 13.95) / 0.4))
     draw_caption(base, "按住 Enter，进度走满才发送", first)
     draw_caption(base, "中途松手，就什么都不会发生", second)
 
@@ -414,39 +465,40 @@ def scene_hold_enter(base: Image.Image, t: float) -> None:
 def scene_click(base: Image.Image, t: float) -> None:
     start = (1230, 800)
     target = (SEND_CENTER[0], SEND_CENTER[1])
-    move = ease_out((t - 12.6) / 0.4)
+    move = ease_out((t - 14.6) / 0.4)
     pos = (start[0] + (target[0] - start[0]) * move, start[1] + (target[1] - start[1]) * move)
-    pressed = 1.0 if 13.0 <= t < 13.75 else 0.0
+    pressed = 1.0 if 15.0 <= t < 15.75 else 0.0
     ring_value = None
-    if 13.0 <= t < 13.7:
-        ring_value = clamp((t - 13.0) / 0.7)
-    elif 13.7 <= t < 14.25:
+    if 15.0 <= t < 15.7:
+        ring_value = clamp((t - 15.0) / 0.7)
+    elif 15.7 <= t < 16.25:
         ring_value = 1.0
 
     draw_composer(base, "把这段文案再改得口语一点", ring_value=ring_value)
-    if t >= 13.7:
-        draw_bubble(base, (t - 13.7) / 0.5, clamp((t - 13.7) / 0.2) * (1 - clamp((t - 14.4) / 0.4)),
+    if t >= 15.7:
+        draw_bubble(base, (t - 15.7) / 0.5,
+                    clamp((t - 15.7) / 0.2) * (1 - clamp((t - 16.4) / 0.4)),
                     "把这段文案再改得口语一点")
-    draw_cursor(base, pos, pressed, alpha=1 - clamp((t - 13.05) / 0.3))
-    draw_caption(base, "点发送，也要按住", clamp((t - 13.05) / 0.3) * (1 - clamp((t - 14.7) / 0.4)))
+    draw_cursor(base, pos, pressed, alpha=1 - clamp((t - 15.05) / 0.3))
+    draw_caption(base, "点发送，也要按住", clamp((t - 15.05) / 0.3) * (1 - clamp((t - 16.7) / 0.4)))
 
-    # A quick tap later on sends nothing.
-    tap = 15.0
+    tap = 17.0
     if t >= tap:
         pulse = clamp((t - tap) / 0.18)
-        circle(ImageDraw.Draw(base), SEND_CENTER, 34 + 28 * pulse, outline=(150, 154, 162, int(160 * (1 - pulse))),
-               width=3)
-    draw_caption(base, "点一下，不会发", clamp((t - 15.0) / 0.3) * (1 - clamp((t - 16.35) / 0.3)))
+        circle(ImageDraw.Draw(base), SEND_CENTER, 34 + 28 * pulse,
+               outline=(150, 154, 162, int(160 * (1 - pulse))), width=3)
+    draw_caption(base, "点一下，不会发", clamp((t - 17.0) / 0.3) * (1 - clamp((t - 18.35) / 0.3)))
 
 
-def draw_settings_panel(base: Image.Image, t: float) -> None:
-    panel = (400, 160, 1520, 880)
+def scene_settings(base: Image.Image, t: float) -> None:
+    panel = (520, 160, 1480, 880)
     dim = Image.new("RGBA", base.size, (0, 0, 0, 0))
     dim_draw = ImageDraw.Draw(dim)
     dim_draw.rectangle([0, 0, base.width, base.height], fill=(0, 0, 0, 110))
     base.alpha_composite(dim)
 
-    enter = ease_out((t - 16.75) / 0.45)
+    enter = ease_out((t - 18.75) / 0.45)
+    leave = 1 - clamp((t - 23.15) / 0.4)
     layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
     rounded(draw, panel, 26, fill=(30, 31, 37, 255), outline=(58, 60, 68, 255), width=1)
@@ -455,18 +507,13 @@ def draw_settings_panel(base: Image.Image, t: float) -> None:
     line(draw, [(cross[0] - 9, cross[1] - 9), (cross[0] + 9, cross[1] + 9)], (150, 155, 164), 2)
     line(draw, [(cross[0] - 9, cross[1] + 9), (cross[0] + 9, cross[1] - 9)], (150, 155, 164), 2)
 
-    nav = ["账号与余额", "通用设置", "模型", "内置插件", "Agent 预设", "费用", "插件市场", "按住再说", "bili设置", "侧边卡片"]
-    active = 7
-    y = panel[1] + 120
-    for index, label in enumerate(nav):
-        if index == active:
-            rounded(draw, (panel[0] + 34, y - 22, panel[0] + 300, y + 22), 12,
-                    fill=(57, 100, 254, 34), outline=(57, 100, 254, 90), width=1)
-            color = (238, 240, 246)
-        else:
-            color = (168, 172, 180)
-        text(draw, (panel[0] + 56, y), label, 22, color, anchor="lm")
-        y += 44
+    # Only this plugin's own section is listed: the video should not reveal
+    # which other pages the viewer's Settings dialog happens to contain.
+    text(draw, (panel[0] + 56, panel[1] + 106), "插件", 17, DIM, anchor="lm")
+    y = panel[1] + 148
+    rounded(draw, (panel[0] + 34, y - 22, panel[0] + 300, y + 22), 12,
+            fill=(57, 100, 254, 34), outline=(57, 100, 254, 90), width=1)
+    text(draw, (panel[0] + 56, y), "按住再说", 22, (238, 240, 246), anchor="lm")
 
     right = panel[0] + 336
     text(draw, (right, panel[1] + 70), "按住再说", 34, TEXT, kind="zh-bold", anchor="lm")
@@ -477,7 +524,7 @@ def draw_settings_panel(base: Image.Image, t: float) -> None:
     preview = (right, panel[1] + 190, panel[2] - 40, panel[1] + 330)
     rounded(draw, preview, 18, fill=(36, 37, 43, 255), outline=(60, 62, 70, 255), width=1)
     text(draw, (preview[0] + 26, preview[1] + 48), "把这段文案再改得口语一点", 21, (226, 229, 235), anchor="lm")
-    loop = ((t - 17.2) % 1.6) / 1.05
+    loop = ((t - 19.4) % 1.6) / 1.05
     bx0, bx1 = preview[0] + 26, preview[2] - 120
     by = preview[3] - 42
     rounded(draw, (bx0, by - 3, bx1, by + 3), 3, fill=(56, 58, 66))
@@ -522,53 +569,49 @@ def draw_settings_panel(base: Image.Image, t: float) -> None:
     text(draw, (right, row_y), "长按时长", 22, TEXT, anchor="lm")
     track_x0, track_x1 = right + 150, panel[2] - 150
     rounded(draw, (track_x0, row_y - 3, track_x1, row_y + 3), 3, fill=(60, 62, 70))
-    knob = 0.19 + 0.25 * ease_in_out((t - 18.35) / 0.9)
+    knob = 0.19 + 0.25 * ease_in_out((t - 20.35) / 0.9)
     rounded(draw, (track_x0, row_y - 3, track_x0 + (track_x1 - track_x0) * knob, row_y + 3), 3, fill=ACCENT)
     circle(draw, (track_x0 + (track_x1 - track_x0) * knob, row_y), 11, fill=(255, 255, 255))
-    label_old = 1 - clamp((t - 19.2) / 0.25)
-    label_new = clamp((t - 19.2) / 0.25)
+    label_old = 1 - clamp((t - 21.2) / 0.25)
+    label_new = clamp((t - 21.2) / 0.25)
     text(draw, (panel[2] - 54, row_y), "0.70 秒", 20, MUTED, anchor="rm", alpha=label_old)
     text(draw, (panel[2] - 54, row_y), "1.40 秒", 20, MUTED, anchor="rm", alpha=label_new)
 
-    layer.putalpha(layer.getchannel("A").point(lambda v: int(v * enter)))
+    layer.putalpha(layer.getchannel("A").point(lambda v: int(v * enter * leave)))
     base.alpha_composite(layer)
-    draw_caption(base, "时长、样式，随你调", clamp((t - 17.4) / 0.4) * (1 - clamp((t - 20.7) / 0.4)))
-
-
-def scene_settings(base: Image.Image, t: float) -> None:
-    draw_composer(base, "把这段文案再改得口语一点", dim=0.55)
-    draw_settings_panel(base, t)
+    draw_caption(base, "时长、样式，随你调",
+                 clamp((t - 19.5) / 0.4) * (1 - clamp((t - 22.7) / 0.4)))
 
 
 def scene_outro(base: Image.Image, t: float) -> None:
     draw = ImageDraw.Draw(base)
-    ring(draw, (960, 392), 66, 11, ease_out((t - 21.85) / 0.7), ACCENT, (70, 72, 80, 150))
+    ring(draw, (960, 392), 66, 11, ease_out((t - 23.85) / 0.7), ACCENT, (70, 72, 80, 150))
     line(draw, [(960, 424), (960, 368)], (255, 255, 255, 255), 8)
     line(draw, [(940, 386), (960, 368), (980, 386)], (255, 255, 255, 255), 8)
 
-    text(draw, (960, 546), "按住再说", 70, TEXT, kind="zh-bold", alpha=clamp((t - 22.1) / 0.4))
-    text(draw, (960, 606), "HOLD ON", 26, MUTED, kind="latin", tracking=8, alpha=clamp((t - 22.2) / 0.4))
-    text(draw, (960, 660), "长按发送 · 防误发", 24, DIM, alpha=clamp((t - 22.3) / 0.4))
+    text(draw, (960, 546), "按住再说", 70, TEXT, kind="zh-bold", alpha=clamp((t - 24.1) / 0.4))
+    text(draw, (960, 606), "HOLD ON", 26, MUTED, kind="latin", tracking=8, alpha=clamp((t - 24.2) / 0.4))
+    text(draw, (960, 660), "长按发送 · 防误发", 24, DIM, alpha=clamp((t - 24.3) / 0.4))
 
     chip = (600, 730, 1320, 802)
     rounded(draw, chip, 22, fill=(26, 27, 33, 255), outline=(60, 62, 70, 255), width=1)
     text(draw, (960, 766), "github.com/hhz-or/dsh-hold-on", 27, (216, 220, 228), kind="latin",
-         alpha=clamp((t - 22.4) / 0.4))
+         alpha=clamp((t - 24.4) / 0.4))
     text(draw, (960, 862), "MIT · DeepSeek Harness Web 插件", 21, (120, 124, 132),
-         alpha=clamp((t - 22.6) / 0.4))
-    text(draw, (960, 908), "设置 → 按住再说", 21, (120, 124, 132), alpha=clamp((t - 22.8) / 0.4))
+         alpha=clamp((t - 24.6) / 0.4))
+    text(draw, (960, 908), "设置 → 按住再说", 21, (120, 124, 132), alpha=clamp((t - 24.8) / 0.4))
 
 
 SCENES = [
     (0.0, 3.2, scene_intro),
-    (3.2, 7.6, scene_problem),
-    (7.6, 12.4, scene_hold_enter),
-    (12.4, 16.6, scene_click),
-    (16.6, 21.6, scene_settings),
-    (21.6, 26.4, scene_outro),
+    (3.2, 9.6, scene_problem),
+    (9.6, 14.4, scene_hold_enter),
+    (14.4, 18.6, scene_click),
+    (18.6, 23.6, scene_settings),
+    (23.6, 28.6, scene_outro),
 ]
 
-BOUNDARIES = [3.2, 7.6, 12.4, 16.6, 21.6, 26.4]
+BOUNDARIES = [3.2, 9.6, 14.4, 18.6, 23.6, 28.6]
 
 
 def frame_at(t: float) -> Image.Image:
@@ -588,41 +631,62 @@ def frame_at(t: float) -> Image.Image:
         overlay = Image.new("RGBA", base.size, (0, 0, 0, int(255 * fade)))
         base.alpha_composite(overlay)
 
-    return base.convert("RGB").resize((W, H), Image.LANCZOS)
+    image = base.convert("RGB")
+    if SS != 1:
+        image = image.resize((W, H), Image.LANCZOS)
+    return image
+
+
+def _render_range(start: int, end: int) -> None:
+    for index in range(start, end):
+        frame_at(index / FPS).save(os.path.join(FRAME_DIR, f"{index:05d}.jpg"),
+                                   quality=92, subsampling=0)
 
 
 def render_frames() -> None:
     if os.path.isdir(FRAME_DIR):
         shutil.rmtree(FRAME_DIR)
     os.makedirs(FRAME_DIR)
-    for index in range(FRAMES):
-        frame_at(index / FPS).save(os.path.join(FRAME_DIR, f"{index:05d}.png"))
-        if index % 60 == 0:
-            print(f"frame {index}/{FRAMES}", flush=True)
 
+    workers = min(12, max(1, os.cpu_count() or 4))
+    chunk = math.ceil(FRAMES / workers)
+    jobs = []
+    for worker in range(workers):
+        start = worker * chunk
+        end = min(FRAMES, start + chunk)
+        if start >= end:
+            break
+        jobs.append(subprocess.Popen(
+            [sys.executable, os.path.abspath(__file__), "--worker", str(start), str(end)],
+            stdout=subprocess.DEVNULL,
+        ))
+    codes = [job.wait() for job in jobs]
+    if any(code != 0 for code in codes):
+        raise SystemExit("frame worker failed")
 
 def build_audio() -> str:
     path = os.path.join(HERE, "score.wav")
     subprocess.run(
         [
             "ffmpeg", "-y", "-loglevel", "error",
-            "-f", "lavfi", "-i", "sine=f=196:d=27",
-            "-f", "lavfi", "-i", "sine=f=247:d=27",
-            "-f", "lavfi", "-i", "sine=f=294:d=27",
-            "-f", "lavfi", "-i", "sine=f=98:d=27",
+            "-f", "lavfi", "-i", "sine=f=196:d=28.6",
+            "-f", "lavfi", "-i", "sine=f=247:d=28.6",
+            "-f", "lavfi", "-i", "sine=f=294:d=28.6",
+            "-f", "lavfi", "-i", "sine=f=98:d=28.6",
             "-f", "lavfi", "-i", "sine=f=1180:d=0.06",
             "-filter_complex",
             "[0]volume=0.24,tremolo=f=0.12:d=0.55[a0];"
             "[1]volume=0.20,tremolo=f=0.11:d=0.55[a1];"
             "[2]volume=0.15,tremolo=f=0.11:d=0.55[a2];"
             "[3]volume=0.34,tremolo=f=0.10:d=0.45[a3];"
-            "[4]asplit=4[c0][c1][c2][c3];"
-            "[c0]volume=1.50,afade=t=out:st=0.01:d=0.05,adelay=8650|8650[t0];"
-            "[c1]volume=1.10,afade=t=out:st=0.01:d=0.05,adelay=13700|13700[t1];"
-            "[c2]volume=0.12,afade=t=out:st=0.01:d=0.05,adelay=5150|5150[t2];"
-            "[c3]volume=0.90,afade=t=out:st=0.01:d=0.05,adelay=22100|22100[t3];"
-            "[a0][a1][a2][a3][t0][t1][t2][t3]amix=inputs=8:normalize=0,"
-            "afade=t=in:st=0:d=2.4,afade=t=out:st=24.2:d=2.8,alimiter=limit=0.9[a]",
+            "[4]asplit=5[c0][c1][c2][c3][c4];"
+            "[c0]volume=1.40,afade=t=out:st=0.01:d=0.05,adelay=5500|5500[t0];"
+            "[c1]volume=1.10,afade=t=out:st=0.01:d=0.05,adelay=8050|8050[t1];"
+            "[c2]volume=1.10,afade=t=out:st=0.01:d=0.05,adelay=10650|10650[t2];"
+            "[c3]volume=1.00,afade=t=out:st=0.01:d=0.05,adelay=15700|15700[t3];"
+            "[c4]volume=0.90,afade=t=out:st=0.01:d=0.05,adelay=24000|24000[t4];"
+            "[a0][a1][a2][a3][t0][t1][t2][t3][t4]amix=inputs=9:normalize=0,"
+            "afade=t=in:st=0:d=2.4,afade=t=out:st=25.6:d=2.8,alimiter=limit=0.9[a]",
             "-map", "[a]", "-ar", "48000", "-ac", "2", path,
         ],
         check=True,
@@ -634,9 +698,9 @@ def encode(audio: str) -> None:
     subprocess.run(
         [
             "ffmpeg", "-y", "-loglevel", "error",
-            "-framerate", str(FPS), "-i", os.path.join(FRAME_DIR, "%05d.png"),
+            "-framerate", str(FPS), "-i", os.path.join(FRAME_DIR, "%05d.jpg"),
             "-i", audio,
-            "-c:v", "libx264", "-preset", "slow", "-crf", "21",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
             "-pix_fmt", "yuv420p", "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "128k", "-shortest",
             VIDEO_PATH,
@@ -646,6 +710,12 @@ def encode(audio: str) -> None:
 
 
 def main() -> None:
+    if "--worker" in sys.argv:
+        begin = int(sys.argv[sys.argv.index("--worker") + 1])
+        end = int(sys.argv[sys.argv.index("--worker") + 2])
+        init_assets()
+        _render_range(begin, end)
+        return
     init_assets()
     if "--poster" in sys.argv:
         frame_at(1.75).save(POSTER_PATH)
