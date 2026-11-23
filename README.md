@@ -7,6 +7,15 @@ actions into **hold to confirm** gestures, so a stray `Enter` keypress or an
 accidental click on the send button no longer sends a half-written prompt, and
 stopping a running turn is just as deliberate.
 
+## Promo video
+
+[![Hold On promo](docs/promo/hold-on-poster.png)](docs/promo/hold-on-promo.mp4)
+
+A 27-second overview — the stray-Enter problem, holding to send, holding to
+stop, the progress ring and bar, and the page under 设置 → 按住再说. The clip is
+rendered from [`docs/promo/render.py`](docs/promo/render.py); see
+[`docs/promo/README.md`](docs/promo/README.md) to regenerate or restyle it.
+
 ## Repository
 
 Source and releases: <https://github.com/hhz-or/dsh-hold-on>.

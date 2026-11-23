@@ -4,6 +4,14 @@
 
 一个 DeepSeek Harness Web 插件：把输入框的**发送**和**停止**操作变成**长按确认**。这样误按一下 `Enter`、或者不小心点到发送按钮，都不会把写了一半的提示词发出去；停止正在运行的回合也一样，要按住才算数。
 
+## 宣传视频
+
+[![按住再说 宣传视频](docs/promo/hold-on-poster.png)](docs/promo/hold-on-promo.mp4)
+
+27 秒的概览：误按 Enter 的问题、按住发送、按住停止、进度环与进度条，以及
+设置 → 按住再说 页面。视频由 [`docs/promo/render.py`](docs/promo/render.py)
+逐帧绘制，重新生成的方法见 [`docs/promo/README.md`](docs/promo/README.md)。
+
 ## 仓库
 
 源码与发布：<https://github.com/hhz-or/dsh-hold-on>。
