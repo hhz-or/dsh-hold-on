@@ -14,7 +14,7 @@ stopping a running turn is just as deliberate.
 A 28-second overview — animated typing, a stray `Enter` that sends half a prompt,
 `Enter` pressed while reaching for a newline, holding to send, holding to stop, the
 progress ring and bar, and the page under 设置 → 按住再说. The clip is
-rendered from [`docs/promo/render.py`](docs/promo/render.py); see
+rendered from [`docs/promo/web/render.mjs`](docs/promo/web/render.mjs); see
 [`docs/promo/README.md`](docs/promo/README.md) to regenerate or restyle it.
 
 ## Repository

@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>按住再说 · Hold On — promo</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #131419; overflow: hidden; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  canvas {
+    width: min(100vw, calc(100vh * 16 / 9));
+    height: min(100vh, calc(100vw * 9 / 16));
+    background: #131419;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, .55);
+  }
+  body.render #stage { display: block; }
+  body.render canvas { width: 1920px; height: 1080px; box-shadow: none; }
+  #hint {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    font: 12px/1.4 "Microsoft YaHei", system-ui, sans-serif;
+    color: rgba(255, 255, 255, .32); letter-spacing: .06em; user-select: none;
+  }
+  body.render #hint { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="screen" width="1920" height="1080"></canvas></div>
+<div id="hint">按住再说 · Hold On — 28.6s / 30fps &nbsp;·&nbsp; R 重播</div>
+<script>
+'use strict';
+
+const W = 1920, H = 1080, FPS = 30, DURATION = 28.6;
+const ACCENT = '#3964FE', ACCENT_RGB = [57, 100, 254];
+const TEXT = '#EEF0F4', MUTED = '#9AA0AA', DIM = '#7D838D';
+const CARD = '#24262D', CARD_EDGE = '#3A3D45', WARN = '#E06C60';
+const FILL = 'rgba(255,255,255,0.24)';
+const CARD_BOX = [370, 415, 1550, 670];
+const SEND = [1484, 612];
+const CAPTION_Y = 928;
+
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+const easeOut = v => 1 - Math.pow(1 - clamp(v), 3);
+const easeInOut = v => (v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2);
+
+/* ---------------------------------------------------------------- helpers */
+
+function rr(x0, y0, x1, y1, r, fill, opts = {}) {
+  const w = x1 - x0, h = y1 - y0;
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.roundRect(x0, y0, w, h, r);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.globalAlpha = opts.alpha ?? 1;
+    if (opts.shadow) {
+      ctx.shadowColor = opts.shadow;
+      ctx.shadowBlur = opts.blur ?? 40;
+      ctx.shadowOffsetY = opts.offsetY ?? 18;
+    }
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.globalAlpha = 1;
+  }
+  if (opts.stroke) {
+    ctx.strokeStyle = opts.stroke;
+    ctx.lineWidth = opts.lineWidth ?? 1;
+    ctx.globalAlpha = opts.alpha ?? 1;
+    if (opts.dash) ctx.setLineDash(opts.dash);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function circle(cx, cy, r, fill, alpha = 1) {
+  if (alpha <= 0.004) return;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.globalAlpha = alpha;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function ring(cx, cy, r, width, fill, alpha = 1) {
+  if (alpha <= 0.004) return;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.strokeStyle = fill;
+  ctx.lineWidth = width;
+  ctx.globalAlpha = alpha;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function arc(cx, cy, r, width, progress, color, alpha = 1) {
+  progress = clamp(progress);
+  if (progress <= 0.002 || alpha <= 0.004) return;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = alpha;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function line(x0, y0, x1, y1, width, color, alpha = 1) {
+  if (alpha <= 0.004) return;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = alpha;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+/** Draw text with `y` as the visual centre of the line box. */
+function text(str, x, y, size, color, opts = {}) {
+  const { align = 'left', weight = 400, tracking = 0, alpha = 1, family } = opts;
+  if (alpha <= 0.004 || !str) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.font = `${weight} ${size}px ${family || '"Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif'}`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking}px`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+
+function typed(str, t, start, perChar) {
+  if (t < start) return '';
+  const n = Math.floor((t - start) / perChar) + 1;
+  return Array.from(str).slice(0, n).join('');
+}
+
+/* ------------------------------------------------------------- background */
+
+let bgGradient;
+function paintBackground() {
+  bgGradient = ctx.createLinearGradient(0, 0, 0, H);
+  bgGradient.addColorStop(0, '#1B1C22');
+  bgGradient.addColorStop(0.55, '#14151A');
+  bgGradient.addColorStop(1, '#101116');
+}
+
+function background() {
+  ctx.fillStyle = bgGradient;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(960, 300, 0, 960, 300, 780);
+  for (let i = 0; i <= 8; i++) {
+    const x = i / 8;
+    const a = 0.20 * Math.pow(1 - x, 1.7);
+    glow.addColorStop(x, `rgba(57,100,254,${a.toFixed(4)})`);
+  }
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  const vignette = ctx.createRadialGradient(960, 540, 540, 960, 540, 1260);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(0.62, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, 'rgba(0,0,0,0.42)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
+  grain();
+}
+
+// Static film grain on a 2px grid; it breaks up 8-bit banding in the gradient
+// and the glow without adding per-frame flicker.
+let grainPattern = null;
+function grain() {
+  if (!grainPattern) {
+    const tile = document.createElement('canvas');
+    tile.width = 128;
+    tile.height = 128;
+    const g = tile.getContext('2d');
+    const img = g.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = Math.random() * 255;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 10;
+    }
+    g.putImageData(img, 0, 0);
+    grainPattern = ctx.createPattern(tile, 'repeat');
+  }
+  ctx.save();
+  ctx.globalAlpha = 0.46;
+  ctx.fillStyle = grainPattern;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------------ parts */
+
+function sendArrow(cx, cy, size, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.62);
+  ctx.lineTo(cx + size * 0.52, cy - size * 0.02);
+  ctx.lineTo(cx + size * 0.16, cy - size * 0.02);
+  ctx.lineTo(cx + size * 0.16, cy + size * 0.6);
+  ctx.lineTo(cx - size * 0.16, cy + size * 0.6);
+  ctx.lineTo(cx - size * 0.16, cy - size * 0.02);
+  ctx.lineTo(cx - size * 0.52, cy - size * 0.02);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function caption(str, alpha) {
+  text(str, 960, CAPTION_Y, 40, TEXT, { align: 'center', weight: 700, alpha: alpha * 0.96 });
+}
+
+function composer(draft, { bar = null, ringValue = null, warn = 0, caret = 0 } = {}) {
+  const [x0, y0, x1, y1] = CARD_BOX;
+  rr(x0, y0, x1, y1, 30, CARD, { shadow: 'rgba(0,0,0,0.55)', blur: 70, offsetY: 26 });
+  rr(x0, y0, x1, y1, 30, null, { stroke: CARD_EDGE });
+  if (warn > 0) rr(x0, y0, x1, y1, 30, null, { stroke: WARN, lineWidth: 3, alpha: warn * 0.9 });
+
+  text(draft, x0 + 40, y0 + 62, 30, '#EAECF0');
+
+  if (caret > 0) {
+    ctx.font = `400 30px "Microsoft YaHei", sans-serif`;
+    const w = ctx.measureText(draft).width;
+    rr(x0 + 40 + w + 2, y0 + 40, x0 + 43 + w + 2, y0 + 84, 1.5, '#E8EAEF', { alpha: caret * 0.82 });
+  }
+
+  const row = y1 - 46;
+  ring(x0 + 44, row, 17, 2, 'rgba(160,166,178,0.55)');
+  line(x0 + 36, row, x0 + 52, row, 2, 'rgba(190,195,205,0.8)');
+  line(x0 + 44, row - 8, x0 + 44, row + 8, 2, 'rgba(190,195,205,0.8)');
+
+  rr(x0 + 78, row - 18, x0 + 208, row + 18, 18, '#2C2E35', { stroke: '#46484F' });
+  text('完全权限', x0 + 143, row, 21, '#C8CBD2', { align: 'center' });
+  text('DeepSeek-V4.1-Flash', SEND[0] - 210, row, 23, MUTED, { align: 'right' });
+
+  if (ringValue !== null && ringValue > 0) {
+    ring(SEND[0], SEND[1], 40, 5, 'rgba(96,101,112,0.24)');
+    arc(SEND[0], SEND[1], 40, 5, ringValue, ACCENT);
+  }
+
+  circle(SEND[0], SEND[1], 31, ACCENT);
+  sendArrow(SEND[0], SEND[1], 26);
+
+  if (bar !== null) {
+    const bx0 = x0 + 40, bx1 = x1 - 40, by = y1 - 16;
+    rr(bx0, by - 3, bx1, by + 3, 3, '#3A3C44');
+    rr(bx0, by - 3, bx0 + Math.max(7, (bx1 - bx0) * clamp(bar)), by + 3, 3, ACCENT);
+  }
+}
+
+function keycap(pressed, glow, label) {
+  const w = 210, h = 120, cx = 660, cy = 232 + 7 * pressed;
+  const x0 = cx - w / 2, y0 = cy - h / 2;
+  if (glow > 0) {
+    ctx.save();
+    const g = ctx.createRadialGradient(cx, cy + 10, 0, cx, cy + 10, 190);
+    g.addColorStop(0, `rgba(57,100,254,${0.36 * glow})`);
+    g.addColorStop(0.55, `rgba(57,100,254,${0.12 * glow})`);
+    g.addColorStop(1, 'rgba(57,100,254,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+  rr(x0, y0 + 7, x0 + w, y0 + h + 7, 24, 'rgba(0,0,0,0.32)');
+  const face = pressed > 0.4 ? '#282A31' : '#30323A';
+  rr(x0, y0, x0 + w, y0 + h, 24, face, { stroke: pressed > 0.4 ? ACCENT : '#565963', lineWidth: 2 });
+  line(x0 + 20, y0 + 9, x0 + w - 20, y0 + 9, 2, 'rgba(255,255,255,0.06)');
+  text('Enter', cx, cy + 2, 36, pressed > 0.4 ? '#FFFFFF' : '#F2F3F5', { align: 'center', weight: 700, family: '"Segoe UI","Microsoft YaHei",sans-serif' });
+  text(label, cx, cy + 34, 17, MUTED, { align: 'center' });
+}
+
+function bubble(rise, alpha, str, cx) {
+  if (alpha <= 0.004) return;
+  const w = 560, h = 78;
+  const y = 300 - 54 * easeOut(rise);
+  const x0 = cx - w / 2;
+  rr(x0, y, x0 + w, y + h, 20, '#2C2E35', { shadow: 'rgba(0,0,0,0.4)', blur: 30, offsetY: 12, alpha });
+  rr(x0, y, x0 + w, y + h, 20, null, { stroke: '#46484F', alpha });
+  text(str, cx, y + h / 2, 26, '#E2E5EB', { align: 'center', alpha });
+}
+
+function cursor(x, y, pressed, alpha) {
+  if (alpha <= 0.004) return;
+  const s = 1.55 * (1 - 0.12 * pressed);
+  const pts = [[0, 0], [0, 25], [6.6, 19.4], [11.4, 29.4], [16.2, 27.2], [11.4, 17.6], [19, 17.4]];
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => (i ? ctx.lineTo(x + px * s, y + py * s) : ctx.moveTo(x + px * s, y + py * s)));
+  ctx.closePath();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 12;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(20,22,28,0.9)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function pill(str, alpha) {
+  if (alpha <= 0.004) return;
+  const w = 156, h = 48, cx = 960, cy = 700;
+  rr(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, 24, '#22242A', { stroke: '#4A4D55', alpha });
+  text(str, cx, cy, 20, '#AAAFB8', { align: 'center', alpha });
+}
+
+/* ---------------------------------------------------------------- scenes */
+
+function sceneIntro(t) {
+  const p = easeOut((t - 0.35) / 1.0);
+  ring(960, 430, 108, 16, 'rgba(80,84,94,0.45)');
+  arc(960, 430, 108, 16, p, ACCENT);
+  line(960, 482, 960, 378, 12, '#FFFFFF');
+  line(930, 408, 960, 378, 12, '#FFFFFF');
+  line(990, 408, 960, 378, 12, '#FFFFFF');
+
+  const dy = 26 * (1 - easeOut((t - 0.8) / 0.6));
+  text('按住再说', 960, 626 + dy, 104, TEXT, { align: 'center', weight: 700, alpha: clamp((t - 0.8) / 0.5) });
+  text('Hold On', 960, 716 + dy * 0.5, 36, MUTED, { align: 'center', tracking: 9, alpha: clamp((t - 1.05) / 0.5) });
+  text('长按发送 · 防误发', 960, 780 + dy * 0.3, 30, DIM, { align: 'center', alpha: clamp((t - 1.3) / 0.5) });
+  text('DSH Web Plugin · MIT', 960, 1000, 22, '#60646C', { align: 'center', alpha: clamp((t - 1.6) / 0.5) * 0.9 });
+}
+
+function sceneProblem(t) {
+  const first = '帮我把这个接口重构一下，再补上测试';
+  const second = '第一，接口先拆开，再补上测试';
+  let draft = '', caret = 0, warn = 0;
+
+  if (t < 6.2) {
+    draft = typed(first, t, 3.45, 0.105);
+    const blink = Math.floor(t * 2.2) % 2 === 0 ? 0.5 : 1;
+    caret = clamp((t - 3.45) / 0.2) * blink * (1 - clamp((t - 5.45) / 0.12));
+    warn = clamp((t - 5.5) / 0.12) * (1 - clamp((t - 5.95) / 0.45));
+  } else if (t >= 6.65) {
+    const sent = t >= 8.12;
+    draft = sent ? '' : typed(second, t, 6.65, 0.115);
+    const blink = Math.floor(t * 2.2) % 2 === 0 ? 0.5 : 1;
+    caret = sent ? 0 : clamp((t - 6.65) / 0.2) * blink * (1 - clamp((t - 7.9) / 0.15));
+    warn = clamp((t - 8.0) / 0.12) * (1 - clamp((t - 8.45) / 0.45));
+  }
+
+  composer(draft, { warn, caret });
+
+  let pressed = 0, glow = 0;
+  if (t >= 5.5 && t < 5.72) {
+    pressed = clamp((t - 5.5) / 0.07);
+    glow = clamp((t - 5.46) / 0.2) * (1 - clamp((t - 6.1) / 0.5));
+  } else if (t >= 8.0 && t < 8.22) {
+    pressed = clamp((t - 8.0) / 0.07);
+    glow = clamp((t - 7.96) / 0.2) * (1 - clamp((t - 8.6) / 0.5));
+  }
+  keycap(pressed, glow, t < 6.6 ? '误按' : '想换行');
+
+  if (t >= 5.62) {
+    bubble((t - 5.62) / 0.6, clamp((t - 5.62) / 0.22) * (1 - clamp((t - 6.35) / 0.4)), '帮我把这个接口重构一下…', 1370);
+  }
+  if (t >= 8.12) {
+    bubble((t - 8.12) / 0.6, clamp((t - 8.12) / 0.22) * (1 - clamp((t - 8.9) / 0.4)), '第一，接口先拆开…', 1370);
+  }
+
+  caption('误按一次 Enter，半成品就发出去了', clamp((t - 5.55) / 0.35) * (1 - clamp((t - 6.95) / 0.4)));
+  caption('想换行，却按了 Enter，也直接发了', clamp((t - 8.05) / 0.35) * (1 - clamp((t - 9.4) / 0.35)));
+}
+
+function sceneHold(t) {
+  const h1 = 9.95, send = 10.65, h2 = 12.05, cancel = 12.42;
+  let bar = 0, pressed = 0;
+  if (t >= h1 && t < send) { bar = clamp((t - h1) / 0.7); pressed = 1; }
+  else if (t >= send && t < h2) { bar = 1; }
+  else if (t >= h2 && t < cancel) { bar = clamp((t - h2) / 0.7); pressed = 1; }
+  else if (t >= cancel && t < 13.9) { bar = clamp(1 - (t - cancel) / 0.18) * clamp((cancel - h2) / 0.7); }
+
+  composer('帮我把这个接口重构一下，再补上测试', { bar });
+  keycap(pressed, clamp((t - h1) / 0.2) * clamp(bar * 3), '按住');
+
+  if (t >= send && t < 11.65) {
+    bubble((t - send) / 0.5, clamp((t - send) / 0.2) * (1 - clamp((t - 11.25) / 0.4)), '帮我把这个接口重构一下…', 960);
+  }
+  pill('已取消', clamp((t - cancel) / 0.2) * (1 - clamp((t - 13.4) / 0.4)));
+
+  caption('按住 Enter，进度走满才发送', clamp((t - 9.75) / 0.35) * (1 - clamp((t - 11.55) / 0.4)));
+  caption('中途松手，就什么都不会发生', clamp((t - 11.95) / 0.35) * (1 - clamp((t - 13.95) / 0.4)));
+}
+
+function sceneClick(t) {
+  const start = [1230, 800];
+  const travel = easeOut((t - 14.6) / 0.4);
+  const x = start[0] + (SEND[0] - start[0]) * travel;
+  const y = start[1] + (SEND[1] - start[1]) * travel;
+  const pressed = t >= 15.0 && t < 15.75 ? 1 : 0;
+  let ringValue = null;
+  if (t >= 15.0 && t < 15.7) ringValue = clamp((t - 15.0) / 0.7);
+  else if (t >= 15.7 && t < 16.25) ringValue = 1;
+
+  composer('把这段文案再改得口语一点', { ringValue });
+  if (t >= 15.7) {
+    bubble((t - 15.7) / 0.5, clamp((t - 15.7) / 0.2) * (1 - clamp((t - 16.4) / 0.4)), '把这段文案再改得口语一点', 960);
+  }
+  cursor(x, y, pressed, 1 - clamp((t - 15.05) / 0.3));
+  caption('点发送，也要按住', clamp((t - 15.05) / 0.3) * (1 - clamp((t - 16.7) / 0.4)));
+
+  if (t >= 17.0) {
+    const pulse = clamp((t - 17.0) / 0.18);
+    ring(SEND[0], SEND[1], 34 + 28 * pulse, 3, 'rgba(160,166,178,0.62)', 0.62 * (1 - pulse));
+  }
+  caption('点一下，不会发', clamp((t - 17.0) / 0.3) * (1 - clamp((t - 18.35) / 0.3)));
+}
+
+function toggle(x, cy, on, alpha) {
+  const w = 64, h = 30;
+  rr(x - w, cy - h / 2, x, cy + h / 2, h / 2, on ? ACCENT : '#3C3E46', { alpha });
+  circle(on ? x - 15 : x - w + 15, cy, 11, '#FFFFFF', alpha);
+}
+
+function segmented(x0, cy, labels, selected) {
+  const widths = [58, 58, 78, 52];
+  let x = x0;
+  labels.forEach((label, i) => {
+    const w = widths[Math.min(i, 3)];
+    const on = i === selected;
+    rr(x, cy - 17, x + w, cy + 17, 10, on ? 'rgba(57,100,254,0.24)' : '#2C2E35', {
+      stroke: on ? 'rgba(57,100,254,0.6)' : '#42444C',
+    });
+    text(label, x + w / 2, cy, 20, on ? '#F0F2F6' : '#AAAFB8', { align: 'center' });
+    x += w + 10;
+  });
+}
+
+function sceneSettings(t) {
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fillRect(0, 0, W, H);
+
+  const px0 = 520, py0 = 160, px1 = 1480, py1 = 880;
+  const enter = easeOut((t - 18.75) / 0.45);
+  const leave = 1 - clamp((t - 23.15) / 0.4);
+  const a = enter * leave;
+  const dy = 20 * (1 - enter);
+
+  rr(px0, py0 + dy, px1, py1 + dy, 26, '#1E1F25', { alpha: a, shadow: 'rgba(0,0,0,0.6)', blur: 80, offsetY: 24 });
+  rr(px0, py0 + dy, px1, py1 + dy, 26, null, { stroke: '#3A3C44', alpha: a });
+
+  text('设置', px0 + 52, 218 + dy, 28, TEXT, { weight: 700, alpha: a });
+  line(px1 - 71, 209 + dy, px1 - 53, 227 + dy, 2, '#969BA4', a);
+  line(px1 - 71, 227 + dy, px1 - 53, 209 + dy, 2, '#969BA4', a);
+
+  text('插件', px0 + 56, 266 + dy, 17, DIM, { alpha: a });
+  const rowY = 308 + dy;
+  rr(px0 + 34, rowY - 22, px0 + 300, rowY + 22, 12, 'rgba(57,100,254,0.13)', { alpha: a, stroke: 'rgba(57,100,254,0.35)' });
+  text('按住再说', px0 + 56, rowY, 22, '#EEF0F6', { alpha: a });
+
+  const right = px0 + 336;
+  text('按住再说', right, 230 + dy, 34, TEXT, { weight: 700, alpha: a });
+  text('发送和停止都需要按住：进度走满才执行，', right, 282 + dy, 21, DIM, { alpha: a });
+  text('避免误触和误按。', right, 314 + dy, 21, DIM, { alpha: a });
+
+  // Preview card.
+  const prx0 = right, pry0 = 350 + dy, prx1 = px1 - 40, pry1 = 490 + dy;
+  rr(prx0, pry0, prx1, pry1, 18, '#23242A', { alpha: a, stroke: '#3C3E46' });
+  text('把这段文案再改得口语一点', prx0 + 26, pry0 + 48, 21, '#E2E5EB', { alpha: a });
+  const loop = ((t - 19.4) % 1.6) / 1.05;
+  const bx0 = prx0 + 26, bx1 = prx1 - 120, by = pry1 - 42;
+  rr(bx0, by - 3, bx1, by + 3, 3, '#383A42', { alpha: a });
+  rr(bx0, by - 3, bx0 + (bx1 - bx0) * clamp(loop), by + 3, 3, ACCENT, { alpha: a });
+  ring(prx1 - 62, pry0 + 70, 26, 4, 'rgba(96,101,112,0.55)', a);
+  arc(prx1 - 62, pry0 + 70, 26, 4, clamp(loop), ACCENT, a);
+  circle(prx1 - 62, pry0 + 70, 13, ACCENT, a);
+  sendArrow(prx1 - 62, pry0 + 70, 12, a);
+
+  const row = 530 + dy;
+  text('需要长按', right, row, 22, TEXT, { alpha: a });
+  toggle(px1 - 52, row, true, a);
+
+  const row2 = 592 + dy;
+  text('Enter 键', right, row2, 22, TEXT, { alpha: a });
+  segmented(right + 150, row2, ['条', '环', '两者', '无'], 1);
+
+  const row3 = 648 + dy;
+  text('发送按钮', right, row3, 22, TEXT, { alpha: a });
+  segmented(right + 150, row3, ['条', '环', '两者', '无'], 1);
+
+  const row4 = 708 + dy;
+  text('长按时长', right, row4, 22, TEXT, { alpha: a });
+  const tx0 = right + 150, tx1 = px1 - 150;
+  rr(tx0, row4 - 3, tx1, row4 + 3, 3, '#3C3E46', { alpha: a });
+  const knob = 0.19 + 0.25 * easeInOut((t - 20.35) / 0.9);
+  const knobX = tx0 + (tx1 - tx0) * clamp(knob);
+  rr(tx0, row4 - 3, knobX, row4 + 3, 3, ACCENT, { alpha: a });
+  circle(knobX, row4, 11, '#FFFFFF', a);
+  const oldA = 1 - clamp((t - 21.2) / 0.25), newA = clamp((t - 21.2) / 0.25);
+  text('0.70 秒', px1 - 54, row4, 20, MUTED, { align: 'right', alpha: a * oldA });
+  text('1.40 秒', px1 - 54, row4, 20, MUTED, { align: 'right', alpha: a * newA });
+
+  caption('时长、样式，随你调', clamp((t - 19.1) / 0.4) * (1 - clamp((t - 22.7) / 0.4)));
+}
+
+function sceneOutro(t) {
+  const p = easeOut((t - 23.85) / 0.7);
+  ring(960, 392, 66, 11, 'rgba(80,84,94,0.45)');
+  arc(960, 392, 66, 11, p, ACCENT);
+  line(960, 424, 960, 368, 8, '#FFFFFF');
+  line(940, 386, 960, 368, 8, '#FFFFFF');
+  line(980, 386, 960, 368, 8, '#FFFFFF');
+
+  text('按住再说', 960, 546, 70, TEXT, { align: 'center', weight: 700, alpha: clamp((t - 24.1) / 0.4) });
+  text('HOLD ON', 960, 606, 26, MUTED, { align: 'center', tracking: 8, alpha: clamp((t - 24.2) / 0.4) });
+  text('长按发送 · 防误发', 960, 660, 24, DIM, { align: 'center', alpha: clamp((t - 24.3) / 0.4) });
+
+  const chipA = clamp((t - 24.4) / 0.4);
+  rr(600, 730, 1320, 802, 22, '#1D1E24', { alpha: chipA, stroke: '#3C3E46' });
+  text('github.com/hhz-or/dsh-hold-on', 960, 766, 27, '#D8DCE4', { align: 'center', alpha: chipA });
+  text('MIT · DeepSeek Harness Web 插件', 960, 862, 21, '#787C84', { align: 'center', alpha: clamp((t - 24.6) / 0.4) });
+  text('设置 → 按住再说', 960, 908, 21, '#787C84', { align: 'center', alpha: clamp((t - 24.8) / 0.4) });
+}
+
+/* ------------------------------------------------------------------ frame */
+
+const BOUNDARIES = [3.2, 9.6, 14.4, 18.6, 23.6, 28.6];
+
+function draw(t) {
+  paintBackgroundIfNeeded();
+  background();
+
+  if (t < 3.2) sceneIntro(t);
+  else if (t < 9.6) sceneProblem(t);
+  else if (t < 14.4) sceneHold(t);
+  else if (t < 18.6) sceneClick(t);
+  else if (t < 23.6) sceneSettings(t);
+  else sceneOutro(t);
+
+  let fade = 0;
+  for (const b of BOUNDARIES) {
+    if (Math.abs(t - b) < 0.22) fade = Math.max(fade, 1 - Math.abs(t - b) / 0.22);
+  }
+  if (t > DURATION - 0.7) fade = Math.max(fade, clamp((t - (DURATION - 0.7)) / 0.6));
+  if (fade > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${fade * 0.92})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+let bgReady = false;
+function paintBackgroundIfNeeded() {
+  if (bgReady) return;
+  paintBackground();
+  bgReady = true;
+}
+
+/* --------------------------------------------------------------- playback */
+
+window.seek = t => draw(t);
+window.__duration = DURATION;
+window.__fps = FPS;
+
+const params = new URLSearchParams(location.search);
+const isRender = params.has('render');
+if (isRender) document.body.classList.add('render');
+
+if (!isRender) {
+  let start = performance.now();
+  const tick = now => {
+    const t = ((now - start) / 1000) % DURATION;
+    draw(t);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  addEventListener('keydown', e => {
+    if (e.key === 'r' || e.key === 'R') start = performance.now();
+  });
+} else {
+  draw(0);
+}
+</script>
+</body>
+</html>
