@@ -11,6 +11,8 @@
 28 秒的概览：逐字打字的效果、打一半误按 Enter、想换行却按了 Enter、按住发送、
 按住停止、进度环与进度条，以及 设置 → 按住再说 页面。视频由 [`docs/promo/web/render.mjs`](docs/promo/web/render.mjs)
 驱动浏览器逐帧录制，重新生成的方法见 [`docs/promo/README.md`](docs/promo/README.md)。
+英文版：[`hold-on-promo-en.mp4`](docs/promo/hold-on-promo-en.mp4)
+（[封面](docs/promo/hold-on-poster-en.png)）。
 
 ## 仓库
 

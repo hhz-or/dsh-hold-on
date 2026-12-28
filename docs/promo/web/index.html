@@ -37,6 +37,85 @@ const CARD_BOX = [370, 415, 1550, 670];
 const SEND = [1484, 612];
 const CAPTION_Y = 928;
 
+const params = new URLSearchParams(location.search);
+const LANG = (params.get('lang') || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh';
+const FONT_STACK = LANG === 'en'
+  ? '"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif'
+  : '"Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif';
+
+/* Every word on screen lives here. `?lang=en` switches the whole clip. */
+const STRINGS = {
+  zh: {
+    docTitle: '按住再说 · Hold On — promo',
+    hint: '按住再说 · Hold On — 28.6s / 30fps  ·  R 重播',
+    fullAccess: '完全权限',
+    intro: { title: '按住再说', sub: 'Hold On', tag: '长按发送 · 防误发', footer: 'DSH Web Plugin · MIT' },
+    promptFirst: '帮我把这个接口重构一下，再补上测试',
+    promptSecond: '第一，接口先拆开，再补上测试',
+    promptThird: '把这段文案再改得口语一点',
+    bubbleFirst: '帮我把这个接口重构一下…',
+    bubbleSecond: '第一，接口先拆开…',
+    typeFirst: 0.105, typeSecond: 0.115,
+    key: { oops: '误按', newline: '想换行', hold: '按住' },
+    capProblem1: '误按一次 Enter，半成品就发出去了',
+    capProblem2: '想换行，却按了 Enter，也直接发了',
+    capHold1: '按住 Enter，进度走满才发送',
+    capHold2: '中途松手，就什么都不会发生',
+    cancelled: '已取消',
+    capClick1: '点发送，也要按住',
+    capClick2: '点一下，不会发',
+    settings: {
+      title: '设置', group: '插件', pluginTitle: '按住再说',
+      desc1: '发送和停止都需要按住：进度走满才执行，',
+      desc2: '避免误触和误按。',
+      toggle: '需要长按', enterKey: 'Enter 键', sendButton: '发送按钮', duration: '长按时长',
+      seg: ['条', '环', '两者', '无'], durOld: '0.70 秒', durNew: '1.40 秒',
+      caption: '时长、样式，随你调',
+    },
+    outro: {
+      title: '按住再说', latin: 'HOLD ON', tag: '长按发送 · 防误发',
+      meta: 'MIT · DeepSeek Harness Web 插件', where: '设置 → 按住再说',
+    },
+  },
+  en: {
+    docTitle: 'Hold On — promo',
+    hint: 'Hold On — 28.6s / 30fps  ·  R replay',
+    fullAccess: 'Full access',
+    intro: { title: 'Hold On', sub: '按住再说', tag: 'Hold to send · Stop mistakes', footer: 'DSH Web Plugin · MIT' },
+    promptFirst: 'Help me refactor this interface and add tests',
+    promptSecond: 'First, split the interface, then add tests',
+    promptThird: 'Make this paragraph more conversational',
+    bubbleFirst: 'Help me refactor this interface…',
+    bubbleSecond: 'First, split the interface…',
+    typeFirst: 0.042, typeSecond: 0.033,
+    key: { oops: 'Oops', newline: 'Wanted newline', hold: 'Hold' },
+    capProblem1: 'One stray Enter sends a half-written prompt',
+    capProblem2: 'Wanted a newline, but Enter sent it',
+    capHold1: 'Hold Enter until the bar fills',
+    capHold2: 'Let go early — nothing gets sent',
+    cancelled: 'Cancelled',
+    capClick1: 'Holding send works the same way',
+    capClick2: 'A tap sends nothing',
+    settings: {
+      title: 'Settings', group: 'Plugins', pluginTitle: 'Hold On',
+      desc1: 'Sending and stopping both need a hold: the action',
+      desc2: 'runs only once the indicator fills.',
+      toggle: 'Hold to confirm', enterKey: 'Enter key', sendButton: 'Send button', duration: 'Hold duration',
+      seg: ['Bar', 'Ring', 'Both', 'Off'], durOld: '0.70 s', durNew: '1.40 s',
+      caption: 'Duration, style — yours to tune',
+    },
+    outro: {
+      title: 'Hold On', latin: '按住再说', tag: 'Hold to send · Stop mistakes',
+      meta: 'MIT · DeepSeek Harness Web plugin', where: 'Settings → Hold On',
+    },
+  },
+};
+const S = STRINGS[LANG];
+
+document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
+document.title = S.docTitle;
+document.getElementById('hint').textContent = S.hint;
+
 const canvas = document.getElementById('screen');
 const ctx = canvas.getContext('2d');
 
@@ -130,7 +209,7 @@ function text(str, x, y, size, color, opts = {}) {
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
-  ctx.font = `${weight} ${size}px ${family || '"Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif'}`;
+  ctx.font = `${weight} ${size}px ${family || FONT_STACK}`;
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking}px`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
@@ -233,7 +312,7 @@ function composer(draft, { bar = null, ringValue = null, warn = 0, caret = 0 } =
   text(draft, x0 + 40, y0 + 62, 30, '#EAECF0');
 
   if (caret > 0) {
-    ctx.font = `400 30px "Microsoft YaHei", sans-serif`;
+    ctx.font = `400 30px ${FONT_STACK}`;
     const w = ctx.measureText(draft).width;
     rr(x0 + 40 + w + 2, y0 + 40, x0 + 43 + w + 2, y0 + 84, 1.5, '#E8EAEF', { alpha: caret * 0.82 });
   }
@@ -244,7 +323,7 @@ function composer(draft, { bar = null, ringValue = null, warn = 0, caret = 0 } =
   line(x0 + 44, row - 8, x0 + 44, row + 8, 2, 'rgba(190,195,205,0.8)');
 
   rr(x0 + 78, row - 18, x0 + 208, row + 18, 18, '#2C2E35', { stroke: '#46484F' });
-  text('完全权限', x0 + 143, row, 21, '#C8CBD2', { align: 'center' });
+  text(S.fullAccess, x0 + 143, row, 21, '#C8CBD2', { align: 'center' });
   text('DeepSeek-V4.1-Flash', SEND[0] - 210, row, 23, MUTED, { align: 'right' });
 
   if (ringValue !== null && ringValue > 0) {
@@ -315,7 +394,11 @@ function cursor(x, y, pressed, alpha) {
 
 function pill(str, alpha) {
   if (alpha <= 0.004) return;
-  const w = 156, h = 48, cx = 960, cy = 700;
+  ctx.save();
+  ctx.font = `400 20px ${FONT_STACK}`;
+  const w = Math.max(156, Math.ceil(ctx.measureText(str).width) + 64);
+  ctx.restore();
+  const h = 48, cx = 960, cy = 700;
   rr(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, 24, '#22242A', { stroke: '#4A4D55', alpha });
   text(str, cx, cy, 20, '#AAAFB8', { align: 'center', alpha });
 }
@@ -331,25 +414,27 @@ function sceneIntro(t) {
   line(990, 408, 960, 378, 12, '#FFFFFF');
 
   const dy = 26 * (1 - easeOut((t - 0.8) / 0.6));
-  text('按住再说', 960, 626 + dy, 104, TEXT, { align: 'center', weight: 700, alpha: clamp((t - 0.8) / 0.5) });
-  text('Hold On', 960, 716 + dy * 0.5, 36, MUTED, { align: 'center', tracking: 9, alpha: clamp((t - 1.05) / 0.5) });
-  text('长按发送 · 防误发', 960, 780 + dy * 0.3, 30, DIM, { align: 'center', alpha: clamp((t - 1.3) / 0.5) });
-  text('DSH Web Plugin · MIT', 960, 1000, 22, '#60646C', { align: 'center', alpha: clamp((t - 1.6) / 0.5) * 0.9 });
+  text(S.intro.title, 960, 626 + dy, 104, TEXT, {
+    align: 'center', weight: 700, tracking: LANG === 'en' ? 1 : 0, alpha: clamp((t - 0.8) / 0.5),
+  });
+  text(S.intro.sub, 960, 716 + dy * 0.5, 36, MUTED, { align: 'center', tracking: 9, alpha: clamp((t - 1.05) / 0.5) });
+  text(S.intro.tag, 960, 780 + dy * 0.3, 30, DIM, { align: 'center', alpha: clamp((t - 1.3) / 0.5) });
+  text(S.intro.footer, 960, 1000, 22, '#60646C', { align: 'center', alpha: clamp((t - 1.6) / 0.5) * 0.9 });
 }
 
 function sceneProblem(t) {
-  const first = '帮我把这个接口重构一下，再补上测试';
-  const second = '第一，接口先拆开，再补上测试';
+  const first = S.promptFirst;
+  const second = S.promptSecond;
   let draft = '', caret = 0, warn = 0;
 
   if (t < 6.2) {
-    draft = typed(first, t, 3.45, 0.105);
+    draft = typed(first, t, 3.45, S.typeFirst);
     const blink = Math.floor(t * 2.2) % 2 === 0 ? 0.5 : 1;
     caret = clamp((t - 3.45) / 0.2) * blink * (1 - clamp((t - 5.45) / 0.12));
     warn = clamp((t - 5.5) / 0.12) * (1 - clamp((t - 5.95) / 0.45));
   } else if (t >= 6.65) {
     const sent = t >= 8.12;
-    draft = sent ? '' : typed(second, t, 6.65, 0.115);
+    draft = sent ? '' : typed(second, t, 6.65, S.typeSecond);
     const blink = Math.floor(t * 2.2) % 2 === 0 ? 0.5 : 1;
     caret = sent ? 0 : clamp((t - 6.65) / 0.2) * blink * (1 - clamp((t - 7.9) / 0.15));
     warn = clamp((t - 8.0) / 0.12) * (1 - clamp((t - 8.45) / 0.45));
@@ -365,17 +450,17 @@ function sceneProblem(t) {
     pressed = clamp((t - 8.0) / 0.07);
     glow = clamp((t - 7.96) / 0.2) * (1 - clamp((t - 8.6) / 0.5));
   }
-  keycap(pressed, glow, t < 6.6 ? '误按' : '想换行');
+  keycap(pressed, glow, t < 6.6 ? S.key.oops : S.key.newline);
 
   if (t >= 5.62) {
-    bubble((t - 5.62) / 0.6, clamp((t - 5.62) / 0.22) * (1 - clamp((t - 6.35) / 0.4)), '帮我把这个接口重构一下…', 1370);
+    bubble((t - 5.62) / 0.6, clamp((t - 5.62) / 0.22) * (1 - clamp((t - 6.35) / 0.4)), S.bubbleFirst, 1370);
   }
   if (t >= 8.12) {
-    bubble((t - 8.12) / 0.6, clamp((t - 8.12) / 0.22) * (1 - clamp((t - 8.9) / 0.4)), '第一，接口先拆开…', 1370);
+    bubble((t - 8.12) / 0.6, clamp((t - 8.12) / 0.22) * (1 - clamp((t - 8.9) / 0.4)), S.bubbleSecond, 1370);
   }
 
-  caption('误按一次 Enter，半成品就发出去了', clamp((t - 5.55) / 0.35) * (1 - clamp((t - 6.95) / 0.4)));
-  caption('想换行，却按了 Enter，也直接发了', clamp((t - 8.05) / 0.35) * (1 - clamp((t - 9.4) / 0.35)));
+  caption(S.capProblem1, clamp((t - 5.55) / 0.35) * (1 - clamp((t - 6.95) / 0.4)));
+  caption(S.capProblem2, clamp((t - 8.05) / 0.35) * (1 - clamp((t - 9.4) / 0.35)));
 }
 
 function sceneHold(t) {
@@ -386,16 +471,16 @@ function sceneHold(t) {
   else if (t >= h2 && t < cancel) { bar = clamp((t - h2) / 0.7); pressed = 1; }
   else if (t >= cancel && t < 13.9) { bar = clamp(1 - (t - cancel) / 0.18) * clamp((cancel - h2) / 0.7); }
 
-  composer('帮我把这个接口重构一下，再补上测试', { bar });
-  keycap(pressed, clamp((t - h1) / 0.2) * clamp(bar * 3), '按住');
+  composer(S.promptFirst, { bar });
+  keycap(pressed, clamp((t - h1) / 0.2) * clamp(bar * 3), S.key.hold);
 
   if (t >= send && t < 11.65) {
-    bubble((t - send) / 0.5, clamp((t - send) / 0.2) * (1 - clamp((t - 11.25) / 0.4)), '帮我把这个接口重构一下…', 960);
+    bubble((t - send) / 0.5, clamp((t - send) / 0.2) * (1 - clamp((t - 11.25) / 0.4)), S.bubbleFirst, 960);
   }
-  pill('已取消', clamp((t - cancel) / 0.2) * (1 - clamp((t - 13.4) / 0.4)));
+  pill(S.cancelled, clamp((t - cancel) / 0.2) * (1 - clamp((t - 13.4) / 0.4)));
 
-  caption('按住 Enter，进度走满才发送', clamp((t - 9.75) / 0.35) * (1 - clamp((t - 11.55) / 0.4)));
-  caption('中途松手，就什么都不会发生', clamp((t - 11.95) / 0.35) * (1 - clamp((t - 13.95) / 0.4)));
+  caption(S.capHold1, clamp((t - 9.75) / 0.35) * (1 - clamp((t - 11.55) / 0.4)));
+  caption(S.capHold2, clamp((t - 11.95) / 0.35) * (1 - clamp((t - 13.95) / 0.4)));
 }
 
 function sceneClick(t) {
@@ -408,18 +493,18 @@ function sceneClick(t) {
   if (t >= 15.0 && t < 15.7) ringValue = clamp((t - 15.0) / 0.7);
   else if (t >= 15.7 && t < 16.25) ringValue = 1;
 
-  composer('把这段文案再改得口语一点', { ringValue });
+  composer(S.promptThird, { ringValue });
   if (t >= 15.7) {
-    bubble((t - 15.7) / 0.5, clamp((t - 15.7) / 0.2) * (1 - clamp((t - 16.4) / 0.4)), '把这段文案再改得口语一点', 960);
+    bubble((t - 15.7) / 0.5, clamp((t - 15.7) / 0.2) * (1 - clamp((t - 16.4) / 0.4)), S.promptThird, 960);
   }
   cursor(x, y, pressed, 1 - clamp((t - 15.05) / 0.3));
-  caption('点发送，也要按住', clamp((t - 15.05) / 0.3) * (1 - clamp((t - 16.7) / 0.4)));
+  caption(S.capClick1, clamp((t - 15.05) / 0.3) * (1 - clamp((t - 16.7) / 0.4)));
 
   if (t >= 17.0) {
     const pulse = clamp((t - 17.0) / 0.18);
     ring(SEND[0], SEND[1], 34 + 28 * pulse, 3, 'rgba(160,166,178,0.62)', 0.62 * (1 - pulse));
   }
-  caption('点一下，不会发', clamp((t - 17.0) / 0.3) * (1 - clamp((t - 18.35) / 0.3)));
+  caption(S.capClick2, clamp((t - 17.0) / 0.3) * (1 - clamp((t - 18.35) / 0.3)));
 }
 
 function toggle(x, cy, on, alpha) {
@@ -429,10 +514,13 @@ function toggle(x, cy, on, alpha) {
 }
 
 function segmented(x0, cy, labels, selected) {
-  const widths = [58, 58, 78, 52];
+  ctx.save();
+  ctx.font = `400 20px ${FONT_STACK}`;
+  const widths = labels.map(label => Math.max(56, Math.ceil(ctx.measureText(label).width) + 30));
+  ctx.restore();
   let x = x0;
   labels.forEach((label, i) => {
-    const w = widths[Math.min(i, 3)];
+    const w = widths[i];
     const on = i === selected;
     rr(x, cy - 17, x + w, cy + 17, 10, on ? 'rgba(57,100,254,0.24)' : '#2C2E35', {
       stroke: on ? 'rgba(57,100,254,0.6)' : '#42444C',
@@ -443,6 +531,7 @@ function segmented(x0, cy, labels, selected) {
 }
 
 function sceneSettings(t) {
+  const SSet = S.settings;
   ctx.fillStyle = 'rgba(0,0,0,0.42)';
   ctx.fillRect(0, 0, W, H);
 
@@ -455,24 +544,24 @@ function sceneSettings(t) {
   rr(px0, py0 + dy, px1, py1 + dy, 26, '#1E1F25', { alpha: a, shadow: 'rgba(0,0,0,0.6)', blur: 80, offsetY: 24 });
   rr(px0, py0 + dy, px1, py1 + dy, 26, null, { stroke: '#3A3C44', alpha: a });
 
-  text('设置', px0 + 52, 218 + dy, 28, TEXT, { weight: 700, alpha: a });
+  text(SSet.title, px0 + 52, 218 + dy, 28, TEXT, { weight: 700, alpha: a });
   line(px1 - 71, 209 + dy, px1 - 53, 227 + dy, 2, '#969BA4', a);
   line(px1 - 71, 227 + dy, px1 - 53, 209 + dy, 2, '#969BA4', a);
 
-  text('插件', px0 + 56, 266 + dy, 17, DIM, { alpha: a });
+  text(SSet.group, px0 + 56, 266 + dy, 17, DIM, { alpha: a });
   const rowY = 308 + dy;
   rr(px0 + 34, rowY - 22, px0 + 300, rowY + 22, 12, 'rgba(57,100,254,0.13)', { alpha: a, stroke: 'rgba(57,100,254,0.35)' });
-  text('按住再说', px0 + 56, rowY, 22, '#EEF0F6', { alpha: a });
+  text(SSet.pluginTitle, px0 + 56, rowY, 22, '#EEF0F6', { alpha: a });
 
   const right = px0 + 336;
-  text('按住再说', right, 230 + dy, 34, TEXT, { weight: 700, alpha: a });
-  text('发送和停止都需要按住：进度走满才执行，', right, 282 + dy, 21, DIM, { alpha: a });
-  text('避免误触和误按。', right, 314 + dy, 21, DIM, { alpha: a });
+  text(SSet.pluginTitle, right, 230 + dy, 34, TEXT, { weight: 700, alpha: a });
+  text(SSet.desc1, right, 282 + dy, 21, DIM, { alpha: a });
+  text(SSet.desc2, right, 314 + dy, 21, DIM, { alpha: a });
 
   // Preview card.
   const prx0 = right, pry0 = 350 + dy, prx1 = px1 - 40, pry1 = 490 + dy;
   rr(prx0, pry0, prx1, pry1, 18, '#23242A', { alpha: a, stroke: '#3C3E46' });
-  text('把这段文案再改得口语一点', prx0 + 26, pry0 + 48, 21, '#E2E5EB', { alpha: a });
+  text(S.promptThird, prx0 + 26, pry0 + 48, 21, '#E2E5EB', { alpha: a });
   const loop = ((t - 19.4) % 1.6) / 1.05;
   const bx0 = prx0 + 26, bx1 = prx1 - 120, by = pry1 - 42;
   rr(bx0, by - 3, bx1, by + 3, 3, '#383A42', { alpha: a });
@@ -483,33 +572,42 @@ function sceneSettings(t) {
   sendArrow(prx1 - 62, pry0 + 70, 12, a);
 
   const row = 530 + dy;
-  text('需要长按', right, row, 22, TEXT, { alpha: a });
+  text(SSet.toggle, right, row, 22, TEXT, { alpha: a });
   toggle(px1 - 52, row, true, a);
 
+  // Keep the control column clear of the longest row label ("Hold duration").
+  ctx.save();
+  ctx.font = `400 22px ${FONT_STACK}`;
+  const labelWidth = Math.max(...[SSet.toggle, SSet.enterKey, SSet.sendButton, SSet.duration]
+    .map(str => ctx.measureText(str).width));
+  ctx.restore();
+  const ctlX = right + Math.max(150, Math.ceil(labelWidth) + 28);
+
   const row2 = 592 + dy;
-  text('Enter 键', right, row2, 22, TEXT, { alpha: a });
-  segmented(right + 150, row2, ['条', '环', '两者', '无'], 1);
+  text(SSet.enterKey, right, row2, 22, TEXT, { alpha: a });
+  segmented(ctlX, row2, SSet.seg, 1);
 
   const row3 = 648 + dy;
-  text('发送按钮', right, row3, 22, TEXT, { alpha: a });
-  segmented(right + 150, row3, ['条', '环', '两者', '无'], 1);
+  text(SSet.sendButton, right, row3, 22, TEXT, { alpha: a });
+  segmented(ctlX, row3, SSet.seg, 1);
 
   const row4 = 708 + dy;
-  text('长按时长', right, row4, 22, TEXT, { alpha: a });
-  const tx0 = right + 150, tx1 = px1 - 150;
+  text(SSet.duration, right, row4, 22, TEXT, { alpha: a });
+  const tx0 = ctlX, tx1 = px1 - 150;
   rr(tx0, row4 - 3, tx1, row4 + 3, 3, '#3C3E46', { alpha: a });
   const knob = 0.19 + 0.25 * easeInOut((t - 20.35) / 0.9);
   const knobX = tx0 + (tx1 - tx0) * clamp(knob);
   rr(tx0, row4 - 3, knobX, row4 + 3, 3, ACCENT, { alpha: a });
   circle(knobX, row4, 11, '#FFFFFF', a);
   const oldA = 1 - clamp((t - 21.2) / 0.25), newA = clamp((t - 21.2) / 0.25);
-  text('0.70 秒', px1 - 54, row4, 20, MUTED, { align: 'right', alpha: a * oldA });
-  text('1.40 秒', px1 - 54, row4, 20, MUTED, { align: 'right', alpha: a * newA });
+  text(SSet.durOld, px1 - 54, row4, 20, MUTED, { align: 'right', alpha: a * oldA });
+  text(SSet.durNew, px1 - 54, row4, 20, MUTED, { align: 'right', alpha: a * newA });
 
-  caption('时长、样式，随你调', clamp((t - 19.1) / 0.4) * (1 - clamp((t - 22.7) / 0.4)));
+  caption(SSet.caption, clamp((t - 19.1) / 0.4) * (1 - clamp((t - 22.7) / 0.4)));
 }
 
 function sceneOutro(t) {
+  const O = S.outro;
   const p = easeOut((t - 23.85) / 0.7);
   ring(960, 392, 66, 11, 'rgba(80,84,94,0.45)');
   arc(960, 392, 66, 11, p, ACCENT);
@@ -517,15 +615,15 @@ function sceneOutro(t) {
   line(940, 386, 960, 368, 8, '#FFFFFF');
   line(980, 386, 960, 368, 8, '#FFFFFF');
 
-  text('按住再说', 960, 546, 70, TEXT, { align: 'center', weight: 700, alpha: clamp((t - 24.1) / 0.4) });
-  text('HOLD ON', 960, 606, 26, MUTED, { align: 'center', tracking: 8, alpha: clamp((t - 24.2) / 0.4) });
-  text('长按发送 · 防误发', 960, 660, 24, DIM, { align: 'center', alpha: clamp((t - 24.3) / 0.4) });
+  text(O.title, 960, 546, 70, TEXT, { align: 'center', weight: 700, alpha: clamp((t - 24.1) / 0.4) });
+  text(O.latin, 960, 606, 26, MUTED, { align: 'center', tracking: 8, alpha: clamp((t - 24.2) / 0.4) });
+  text(O.tag, 960, 660, 24, DIM, { align: 'center', alpha: clamp((t - 24.3) / 0.4) });
 
   const chipA = clamp((t - 24.4) / 0.4);
   rr(600, 730, 1320, 802, 22, '#1D1E24', { alpha: chipA, stroke: '#3C3E46' });
   text('github.com/hhz-or/dsh-hold-on', 960, 766, 27, '#D8DCE4', { align: 'center', alpha: chipA });
-  text('MIT · DeepSeek Harness Web 插件', 960, 862, 21, '#787C84', { align: 'center', alpha: clamp((t - 24.6) / 0.4) });
-  text('设置 → 按住再说', 960, 908, 21, '#787C84', { align: 'center', alpha: clamp((t - 24.8) / 0.4) });
+  text(O.meta, 960, 862, 21, '#787C84', { align: 'center', alpha: clamp((t - 24.6) / 0.4) });
+  text(O.where, 960, 908, 21, '#787C84', { align: 'center', alpha: clamp((t - 24.8) / 0.4) });
 }
 
 /* ------------------------------------------------------------------ frame */
@@ -566,8 +664,8 @@ function paintBackgroundIfNeeded() {
 window.seek = t => draw(t);
 window.__duration = DURATION;
 window.__fps = FPS;
+window.__lang = LANG;
 
-const params = new URLSearchParams(location.search);
 const isRender = params.has('render');
 if (isRender) document.body.classList.add('render');
 

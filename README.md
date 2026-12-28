@@ -9,12 +9,13 @@ stopping a running turn is just as deliberate.
 
 ## Promo video
 
-[![Hold On promo](docs/promo/hold-on-poster.png)](docs/promo/hold-on-promo.mp4)
+[![Hold On promo](docs/promo/hold-on-poster-en.png)](docs/promo/hold-on-promo-en.mp4)
 
 A 28-second overview — animated typing, a stray `Enter` that sends half a prompt,
 `Enter` pressed while reaching for a newline, holding to send, holding to stop, the
-progress ring and bar, and the page under 设置 → 按住再说. The clip is
-rendered from [`docs/promo/web/render.mjs`](docs/promo/web/render.mjs); see
+progress ring and bar, and the page under Settings → Hold On. This is the English
+cut; the [Chinese version](docs/promo/hold-on-promo.mp4) is the same film with
+localised copy. The clip is rendered from [`docs/promo/web/render.mjs`](docs/promo/web/render.mjs); see
 [`docs/promo/README.md`](docs/promo/README.md) to regenerate or restyle it.
 
 ## Repository

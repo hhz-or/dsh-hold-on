@@ -1,21 +1,31 @@
 #!/usr/bin/env node
 // Renders docs/promo/web/index.html to docs/promo/hold-on-promo.mp4 by driving
 // a headless Edge/Chrome over the DevTools protocol. No npm dependencies.
+// --lang en renders the English cut (hold-on-promo-en.mp4 / hold-on-poster-en.png).
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
+import { once } from 'node:events';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const promo = resolve(here, '..');
-const framesDir = join(promo, 'frames');
+const args = process.argv.slice(2);
+const langArg = args.indexOf('--lang');
+const rawLang = langArg >= 0 ? String(args[langArg + 1] || '') : '';
+if (langArg >= 0 && !/^(zh|en)$/i.test(rawLang)) {
+  console.error('usage: render.mjs [--lang zh|en] [--poster-only|--poster] [--skip-frames]');
+  process.exit(1);
+}
+const LANG = rawLang.toLowerCase() === 'en' ? 'en' : 'zh';
+const EN = LANG === 'en';
+const framesDir = join(promo, EN ? 'frames-en' : 'frames');
 const page = join(here, 'index.html');
-const video = join(promo, 'hold-on-promo.mp4');
-const poster = join(promo, 'hold-on-poster.png');
+const video = join(promo, EN ? 'hold-on-promo-en.mp4' : 'hold-on-promo.mp4');
+const poster = join(promo, EN ? 'hold-on-poster-en.png' : 'hold-on-poster.png');
 const score = join(promo, 'score.wav');
 const scoreScript = join(here, 'score.mjs');
 
-const args = process.argv.slice(2);
 const posterOnly = args.includes('--poster-only') || args.includes('--poster');
 const skipFrames = args.includes('--skip-frames');
 const FPS = 30;
@@ -37,6 +47,12 @@ function browserPath() {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Edge also drops `scoped_dir*` folders next to the temp profile; remember
+// which ones existed before launch so the render can clean up its own.
+function scopedDirs() {
+  try { return readdirSync(process.env.TEMP || '.').filter(n => /^scoped_dir/i.test(n)); } catch { return []; }
+}
 
 async function waitJson(url, tries = 100) {
   for (let i = 0; i < tries; i++) {
@@ -81,6 +97,7 @@ class Cdp {
 
 async function launch() {
   const profile = join(process.env.TEMP || '.', `hold-on-cdp-${Date.now()}`);
+  const scopedBefore = new Set(scopedDirs());
   mkdirSync(profile, { recursive: true });
   const child = spawn(browserPath(), [
     '--headless=new',
@@ -90,7 +107,7 @@ async function launch() {
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--hide-scrollbars', '--force-device-scale-factor=1',
     '--window-size=1920,1080',
-    `file:///${page.replace(/\\/g, '/')}?render`,
+    `file:///${page.replace(/\\/g, '/')}?render&lang=${LANG}`,
   ], { stdio: 'ignore' });
   const targets = await waitJson(`http://127.0.0.1:${PORT}/json/list`);
   const target = targets.find(t => t.type === 'page');
@@ -102,7 +119,7 @@ async function launch() {
     width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false,
   });
   await sleep(500);
-  return { cdp, child, profile };
+  return { cdp, child, profile, scopedBefore };
 }
 
 async function seekAndShot(cdp, t, format = 'jpeg') {
@@ -127,37 +144,37 @@ async function main() {
       p.on('error', rej);
     });
   }
-  if (!skipFrames) rmSync(framesDir, { recursive: true, force: true });
-  mkdirSync(framesDir, { recursive: true });
   const started = Date.now();
-  const { cdp, child, profile } = await launch();
+  const { cdp, child, profile, scopedBefore } = await launch();
   try {
     if (posterOnly) {
       writeFileSync(poster, await seekAndShot(cdp, 1.75, 'png'));
       console.log(`poster: ${poster}`);
       return;
     }
-    if (!skipFrames) {
-      for (let i = 0; i < TOTAL; i++) {
-        const buf = await seekAndShot(cdp, i / FPS);
-        writeFileSync(join(framesDir, `${String(i).padStart(5, '0')}.jpg`), buf);
-        if (i % 60 === 0) {
-          const secs = ((Date.now() - started) / 1000).toFixed(1);
-          console.log(`frame ${i}/${TOTAL}  ${secs}s`);
-        }
-      }
-    }
-    writeFileSync(poster, await seekAndShot(cdp, 1.75, 'png'));
-    console.log('encoding…');
     const encoder = await pickEncoder();
-    await encode(encoder);
+    if (skipFrames) {
+      if (!existsSync(join(framesDir, '00000.jpg'))) {
+        throw new Error(`--skip-frames needs ${framesDir} with 00000.jpg; run a full render first`);
+      }
+      writeFileSync(poster, await seekAndShot(cdp, 1.75, 'png'));
+      console.log('encoding existing frames…');
+      await encodeFromFrames(encoder);
+    } else {
+      console.log('streaming frames into ffmpeg…');
+      await encodeStream(cdp, encoder, started);
+    }
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     console.log(`video: ${video}  ${secs}s`);
   } finally {
     cdp.close();
     child.kill();
-    await sleep(300);
+    await sleep(700);
     try { rmSync(profile, { recursive: true, force: true }); } catch {}
+    for (const name of scopedDirs()) {
+      if (scopedBefore.has(name)) continue;
+      try { rmSync(join(process.env.TEMP || '.', name), { recursive: true, force: true }); } catch {}
+    }
   }
 }
 
@@ -171,18 +188,59 @@ async function pickEncoder() {
   return (await run('h264_qsv')) ? 'h264_qsv' : 'libx264';
 }
 
-function encode(codec) {
+function videoArgs(codec) {
+  return codec === 'h264_qsv'
+    ? ['-c:v', 'h264_qsv', '-global_quality', '20', '-preset', 'veryfast']
+    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19'];
+}
+
+// Frames are piped straight into ffmpeg's stdin as a Motion-JPEG stream: no
+// intermediate files, so a full render needs almost no disk space.
+async function encodeStream(cdp, codec, started) {
+  const ff = spawn('ffmpeg', [
+    '-y', '-loglevel', 'error',
+    '-f', 'image2pipe', '-framerate', String(FPS), '-vcodec', 'mjpeg', '-i', '-',
+    '-i', score,
+    ...videoArgs(codec),
+    '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    '-c:a', 'aac', '-b:a', '160k', '-shortest',
+    '-map', '0:v:0', '-map', '1:a:0',
+    video,
+  ], { stdio: ['pipe', 'inherit', 'inherit'] });
+  ff.stdin.on('error', () => {});
+  const exited = new Promise((res, rej) => {
+    ff.on('exit', c => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`))));
+    ff.on('error', rej);
+  });
+
+  writeFileSync(poster, await seekAndShot(cdp, 1.75, 'png'));
+  try {
+    for (let i = 0; i < TOTAL; i++) {
+      const buf = await seekAndShot(cdp, i / FPS);
+      if (!ff.stdin.write(buf)) await once(ff.stdin, 'drain');
+      if (i % 60 === 0) {
+        const secs = ((Date.now() - started) / 1000).toFixed(1);
+        console.log(`frame ${i}/${TOTAL}  ${secs}s`);
+      }
+    }
+    ff.stdin.end();
+  } catch (err) {
+    ff.kill();
+    throw err;
+  }
+  await exited;
+}
+
+function encodeFromFrames(codec) {
   return new Promise((res, rej) => {
-    const videoArgs = codec === 'h264_qsv'
-      ? ['-c:v', 'h264_qsv', '-global_quality', '20', '-preset', 'veryfast']
-      : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19'];
     const p = spawn('ffmpeg', [
       '-y', '-loglevel', 'error',
       '-framerate', String(FPS), '-i', join(framesDir, '%05d.jpg'),
       '-i', score,
-      ...videoArgs,
+      ...videoArgs(codec),
       '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
       '-c:a', 'aac', '-b:a', '160k', '-shortest',
+      '-map', '0:v:0', '-map', '1:a:0',
       video,
     ], { stdio: 'inherit' });
     p.on('exit', c => (c === 0 ? res() : rej(new Error(`ffmpeg exited ${c}`))));
